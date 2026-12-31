@@ -419,7 +419,7 @@ sys_open_ro_w:
     mov r8d, FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE
     xor r9d, r9d
     mov qword [rsp + 32], OPEN_EXISTING
-    mov qword [rsp + 40], FILE_ATTRIBUTE_NORMAL or FILE_FLAG_SEQUENTIAL_SCAN
+    mov qword [rsp + 40], FILE_ATTRIBUTE_NORMAL
     mov qword [rsp + 48], 0
     call [imp_CreateFileW]
     win_leave

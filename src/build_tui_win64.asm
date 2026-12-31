@@ -145,10 +145,19 @@ start:
     cmp dword [r15 + ctx.quit], 0
     jne .exit_ok
 
+.poll_wait:
     lea rdi, [ev_buf]
     mov esi, 0xFFFFFFFF
     cmp dword [r15 + ctx.tail_active], 0
     je .poll
+    cmp dword [r15 + ctx.is_pipe], 0
+    je .poll_tail
+    cmp dword [r15 + ctx.pipe_eof], 0
+    je .poll_tail
+    mov rax, [r15 + ctx.indexed_bytes]
+    cmp rax, [r15 + ctx.file_size]
+    jae .poll
+.poll_tail:
     mov esi, 250
 .poll:
     call tui_poll_event
@@ -174,7 +183,7 @@ start:
 .drain_loop:
     cmp dword [r15 + ctx.quit], 0
     jne .exit_ok
-    cmp ebx, 64
+    cmp ebx, 256
     jae .after_drain
     lea rdi, [ev_buf]
     xor esi, esi
@@ -213,10 +222,12 @@ start:
 
 .on_timeout:
     cmp dword [r15 + ctx.edit_mode], 0
-    jne .loop
+    jne .poll_wait
     cmp dword [r15 + ctx.tail_active], 0
-    je .loop
+    je .poll_wait
     call indexer_poll_tail
+    test eax, eax
+    jz .poll_wait
     jmp .loop
 
 .exit_ok:

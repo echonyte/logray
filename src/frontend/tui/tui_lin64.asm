@@ -369,8 +369,15 @@ tui_poll_event:
     mov rsi, [tui_in_len]
     test rsi, rsi
     jz .ret_timeout
+    cmp qword [tui_esc_deadline], 0
+    je .pt_flush
+    call sys_qpc
+    cmp rax, [tui_esc_deadline]
+    jb .ret_timeout
+.pt_flush:
     mov qword [tui_esc_deadline], 0
     lea rdi, [tui_in_buf]
+    mov rsi, [tui_in_len]
     mov rdx, r12
     mov ecx, 1
     call tui_input_parse

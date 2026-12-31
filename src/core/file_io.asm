@@ -175,6 +175,7 @@ file_open_current:
     mov qword [r15 + ctx.search_state], 0
     mov qword [r15 + ctx.total_matches], 0
     mov dword [r15 + ctx.horiz_off], 0
+    mov qword [r15 + ctx.index_ms], 0
     mov dword [r15 + ctx.index_done], 0
     mov dword [r15 + ctx.has_file], 1
     mov dword [r15 + ctx.full_redraw], 1

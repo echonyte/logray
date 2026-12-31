@@ -1,4 +1,5 @@
 VP_READ_SIZE = 262144
+VP_DRAW_READ = 32768
 VP_GUTTER_W  = 8
 
 vp_find_checkpoint:
@@ -711,7 +712,7 @@ vp_draw_lines:
 
     mov rdi, [r15 + ctx.file_handle_ui]
     mov rsi, [r15 + ctx.ui_read_buf]
-    mov rdx, VP_READ_SIZE
+    mov rdx, VP_DRAW_READ
     mov rcx, rbx
     mov [rsp + 32], rbx
     call sys_pread
@@ -729,7 +730,7 @@ vp_draw_lines:
     jb .skip_byte
     mov rdi, [r15 + ctx.file_handle_ui]
     mov rsi, [r15 + ctx.ui_read_buf]
-    mov rdx, VP_READ_SIZE
+    mov rdx, VP_DRAW_READ
     mov rcx, [rsp + 32]
     call sys_pread
     cmp rax, 0
@@ -757,7 +758,7 @@ vp_draw_lines:
     jb .have_data
     mov rdi, [r15 + ctx.file_handle_ui]
     mov rsi, [r15 + ctx.ui_read_buf]
-    mov rdx, VP_READ_SIZE
+    mov rdx, VP_DRAW_READ
     mov rcx, [rsp + 32]
     call sys_pread
     cmp rax, 0
@@ -839,7 +840,7 @@ vp_draw_lines:
 .skip_to_nl:
     mov rdi, [r15 + ctx.file_handle_ui]
     mov rsi, [r15 + ctx.ui_read_buf]
-    mov rdx, VP_READ_SIZE
+    mov rdx, VP_DRAW_READ
     mov rcx, [rsp + 32]
     call sys_pread
     cmp rax, 0

@@ -1592,6 +1592,10 @@ ui_handle_event:
     je .char_e
     cmp eax, 'E'
     je .char_E
+    cmp eax, 'w'
+    je .char_w
+    cmp eax, 'W'
+    je .char_W
     cmp eax, 'f'
     je .toggle_tail
     cmp eax, 'F'
@@ -1661,6 +1665,12 @@ ui_handle_event:
 .char_E:
     mov dword [r15 + ctx.sel_active], 0
     jmp filter_jump_prev_error
+.char_w:
+    mov dword [r15 + ctx.sel_active], 0
+    jmp filter_jump_next_warn
+.char_W:
+    mov dword [r15 + ctx.sel_active], 0
+    jmp filter_jump_prev_warn
 .char_g:
     mov dword [r15 + ctx.sel_active], 0
     jmp .nav_file_home

@@ -219,6 +219,133 @@ start:
     cmp qword [r15 + ctx.dirty_cells], 1
     jne .fail_diff
 
+    mov edi, 10
+    mov esi, 6
+    mov edx, 'A'
+    mov ecx, TH_ACCENT_HI
+    mov r8d, TH_BG_PANEL
+    mov r9d, CELL_BOLD
+    call render_put_cell
+    mov edi, 12
+    mov esi, 6
+    mov edx, 'B'
+    mov ecx, TH_ACCENT_HI
+    mov r8d, TH_BG_PANEL
+    mov r9d, CELL_BOLD
+    call render_put_cell
+    mov qword [cap_len], 0
+    call render_frame
+    cmp qword [r15 + ctx.dirty_cells], 2
+    jne .fail_diff
+    lea rdi, [cap_buf]
+    mov rsi, [cap_len]
+    lea rdx, [t_csi_c]
+    mov ecx, 3
+    call check_contains
+    test eax, eax
+    jz .fail_diff
+    lea rdi, [cap_buf]
+    mov rsi, [cap_len]
+    lea rdx, [t_sgr_comb]
+    mov ecx, 6
+    call check_contains
+    test eax, eax
+    jz .fail_diff
+
+    ; DECSTBM scroll-region test (down 1, up 2)
+    mov dword [r15 + ctx.has_file], 1
+    mov dword [r15 + ctx.inspector_open], 0
+    mov dword [r15 + ctx.debug_overlay], 0
+    mov dword [r15 + ctx.cols], 80
+    mov dword [r15 + ctx.rows], 24
+    mov edi, TH_BG_MAIN
+    mov esi, TH_FG_MAIN
+    call render_clear
+    xor r12d, r12d
+.ts_init_row:
+    cmp r12d, 19
+    jge .ts_init_done
+    lea esi, [r12d + 3]
+    mov edi, 4
+    lea eax, [r12d + 'A']
+    mov edx, eax
+    mov ecx, TH_FG_MAIN
+    mov r8d, TH_BG_MAIN
+    xor r9d, r9d
+    call render_put_cell
+    lea esi, [r12d + 3]
+    mov edi, 10
+    mov edx, 'L'
+    mov ecx, TH_FG_MAIN
+    mov r8d, TH_BG_MAIN
+    xor r9d, r9d
+    call render_put_cell
+    inc r12d
+    jmp .ts_init_row
+.ts_init_done:
+    mov qword [cap_len], 0
+    mov dword [r15 + ctx.full_redraw], 1
+    call render_frame
+
+    ; shift content UP by 1 line (rows 3..21 get 'B'..'T')
+    xor r12d, r12d
+.ts_dn_row:
+    cmp r12d, 19
+    jge .ts_dn_done
+    lea esi, [r12d + 3]
+    mov edi, 4
+    lea eax, [r12d + 'B']
+    mov edx, eax
+    mov ecx, TH_FG_MAIN
+    mov r8d, TH_BG_MAIN
+    xor r9d, r9d
+    call render_put_cell
+    inc r12d
+    jmp .ts_dn_row
+.ts_dn_done:
+    mov qword [cap_len], 0
+    call render_frame
+    lea rdi, [cap_buf]
+    mov rsi, [cap_len]
+    lea rdx, [t_decstbm]
+    mov ecx, 7
+    call check_contains
+    test eax, eax
+    jz .fail_diff
+    cmp qword [r15 + ctx.dirty_cells], 160
+    ja .fail_diff
+
+    ; shift content DOWN by 2 lines (rows 3..21 get 'A'..'S' -> prev had 'B'..'T')
+    xor r12d, r12d
+.ts_up_row:
+    cmp r12d, 19
+    jge .ts_up_done
+    lea esi, [r12d + 3]
+    mov edi, 4
+    lea eax, [r12d + '@']
+    mov edx, eax
+    mov ecx, TH_FG_MAIN
+    mov r8d, TH_BG_MAIN
+    xor r9d, r9d
+    call render_put_cell
+    inc r12d
+    jmp .ts_up_row
+.ts_up_done:
+    mov qword [cap_len], 0
+    call render_frame
+    lea rdi, [cap_buf]
+    mov rsi, [cap_len]
+    lea rdx, [str_ri]
+    mov ecx, str_ri_len
+    call check_contains
+    test eax, eax
+    jz .fail_diff
+    cmp qword [r15 + ctx.dirty_cells], 240
+    ja .fail_diff
+
+    mov dword [r15 + ctx.has_file], 0
+    mov dword [r15 + ctx.full_redraw], 1
+
     lea rdi, [simd_buf]
     mov byte [rdi + 0], 10
     mov byte [rdi + 15], 10
@@ -691,6 +818,14 @@ start:
     cmp [r15 + ctx.cur_line], rax
     jae .fail_srch
     call filter_jump_prev_error
+    cmp [r15 + ctx.cur_line], rax
+    jae .fail_srch
+    call filter_jump_next_warn
+    mov rax, [r15 + ctx.total_lines]
+    cmp [r15 + ctx.cur_line], rax
+    jae .fail_srch
+    call filter_jump_prev_warn
+    mov rax, [r15 + ctx.total_lines]
     cmp [r15 + ctx.cur_line], rax
     jae .fail_srch
 
@@ -2355,6 +2490,9 @@ t_csi_sl    db 27,'[1;2D'
 t_csi_cdel  db 27,'[3;5~'
 t_csi_ps    db 27,'[200~'
 t_csi_pe    db 27,'[201~'
+t_csi_c     db 27,'[C'
+t_sgr_comb  db ';48;2;'
+t_decstbm   db 27,'[4;22r'
 t_key_cbs   db 8
 t_cp_line   db '012345678', 10
 t_in_crlf   db 13, 10

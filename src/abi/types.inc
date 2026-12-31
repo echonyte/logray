@@ -349,6 +349,7 @@ virtual at 0
     ctx.srch_saved_buf     rb 256
     ctx.alert_mode         dd ?
     ctx.alert_pending      dd ?
+    ctx.index_ms           dq ?
     sizeof.AppCtx = $
 end virtual
 assert (ctx.frame_count and 7) = 0
@@ -369,4 +370,5 @@ assert (ctx.poll_fn and 7) = 0
 assert (ctx.cur_byte and 7) = 0
 assert (ctx.dbl_click_ts and 7) = 0
 assert (ctx.pipe_cancel and 7) = 0
-assert sizeof.AppCtx = 1400
+assert (ctx.index_ms and 7) = 0
+assert sizeof.AppCtx = 1408

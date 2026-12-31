@@ -175,6 +175,9 @@ indexer_run:
     push r14
     sub rsp, 112
 
+    call sys_qpc
+    mov [rsp + 104], rax
+
     lea rdi, [r15 + ctx.cp_arr]
     mov rsi, sizeof.Checkpoint
     call vmem_arr_ensure
@@ -402,6 +405,22 @@ indexer_run:
     mov [r15 + ctx.total_lines], rax
 
 .finish:
+    call sys_qpc
+    sub rax, [rsp + 104]
+    mov rbx, rax
+    call sys_qpf
+    test rax, rax
+    jz .fin_ms_z
+    mov rcx, rax
+    mov rax, rbx
+    mov edx, 1000
+    mul rdx
+    div rcx
+    jmp .fin_ms_st
+.fin_ms_z:
+    xor eax, eax
+.fin_ms_st:
+    mov [r15 + ctx.index_ms], rax
     mov rax, [r15 + ctx.indexed_bytes]
     cmp rax, [r15 + ctx.file_size]
     jbe .fin_sz_ok
@@ -730,13 +749,18 @@ indexer_poll_tail:
 .tzf:
     mov qword [r15 + ctx.filter_top], 0
 .tail_ret:
+    xor eax, eax
+    cmp qword [rsp + 32], 0
+    setne al
     add rsp, 64
     pop r14
     pop r13
     pop r12
     pop rbp
     pop rbx
+    ret
 .done_fast:
+    xor eax, eax
     ret
 .truncated:
     call file_close_current
@@ -746,7 +770,9 @@ indexer_poll_tail:
     mov dword [r15 + ctx.open_err], 1
     mov dword [r15 + ctx.tail_active], 0
     mov dword [r15 + ctx.full_redraw], 1
+    mov eax, 1
     ret
 .trunc_ok:
     mov dword [r15 + ctx.open_err], 0
+    mov eax, 1
     ret

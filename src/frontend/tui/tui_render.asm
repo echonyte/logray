@@ -699,9 +699,13 @@ out_emit_bytes:
     mov rcx, [r15 + ctx.out_buf]
     add rcx, rax
     add [r15 + ctx.out_len], rsi
-    xchg rdi, rsi
-    xchg rdi, rcx
-    rep movsb
+.cp:
+    mov al, [rdi]
+    mov [rcx], al
+    inc rdi
+    inc rcx
+    dec rsi
+    jnz .cp
 .done:
     ret
 
@@ -808,19 +812,9 @@ out_emit_utf8:
     mov eax, 0xFFFD
     jmp .b3
 
-out_emit_sgr_rgb:
+out_emit_rgb_vals:
     push rbx
-    mov ebx, esi
-    test edi, edi
-    jnz .is_bg
-    lea rdi, [str_sgr_fg]
-    mov esi, str_sgr_fg_len
-    jmp .hdr
-.is_bg:
-    lea rdi, [str_sgr_bg]
-    mov esi, str_sgr_bg_len
-.hdr:
-    call out_emit_bytes
+    mov ebx, edi
     mov edi, ebx
     shr edi, 16
     and edi, 0xFF
@@ -836,9 +830,363 @@ out_emit_sgr_rgb:
     mov edi, ebx
     and edi, 0xFF
     call out_emit_u32
-    mov edi, 'm'
-    call out_emit_byte
     pop rbx
+    ret
+
+render_try_scroll:
+    cmp dword [r15 + ctx.full_redraw], 0
+    jne .no
+    cmp dword [r15 + ctx.inspector_open], 0
+    jne .no
+    cmp dword [r15 + ctx.debug_overlay], 0
+    jne .no
+    cmp dword [r15 + ctx.has_file], 0
+    jne .src_ok
+    cmp dword [r15 + ctx.edit_mode], 0
+    je .no
+.src_ok:
+    mov eax, [r15 + ctx.cols]
+    cmp eax, 16
+    jl .no
+    mov ecx, [r15 + ctx.rows]
+    cmp ecx, 9
+    jl .no
+    imul eax, ecx
+    cmp eax, [r15 + ctx.cell_cap]
+    jg .no
+
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    sub rsp, 48
+
+    mov eax, [r15 + ctx.cols]
+    mov [rsp + 0], eax
+    mov ecx, [r15 + ctx.rows]
+    mov [rsp + 4], ecx
+    lea edx, [ecx - 5]
+    mov [rsp + 8], edx
+    shl eax, 4
+    mov [rsp + 12], eax
+    mov eax, edx
+    shr eax, 1
+    cmp eax, 8
+    jle .ms_ok
+    mov eax, 8
+.ms_ok:
+    mov [rsp + 16], eax
+    mov eax, edx
+    shr eax, 1
+    add eax, 3
+    mov [rsp + 20], eax
+    mov r12, [r15 + ctx.curr_cells]
+    mov r13, [r15 + ctx.prev_cells]
+
+    xor ebx, ebx
+    xor ebp, ebp
+.d0_loop:
+    cmp ebx, [rsp + 8]
+    jge .d0_done
+    lea eax, [ebx + 3]
+    imul eax, [rsp + 12]
+    lea rdi, [r12 + rax]
+    lea rsi, [r13 + rax]
+    call .gutter_eq
+    add ebp, eax
+    cmp ebp, 2
+    jge .fail
+    inc ebx
+    jmp .d0_loop
+.d0_done:
+
+    mov r14d, 1
+.k_loop:
+    cmp r14d, [rsp + 16]
+    jg .fail
+
+    mov eax, [rsp + 20]
+    add eax, r14d
+    mov ecx, [rsp + 4]
+    sub ecx, 2
+    cmp eax, ecx
+    jge .try_up
+    mov edi, [rsp + 20]
+    imul edi, [rsp + 12]
+    add rdi, r12
+    imul eax, [rsp + 12]
+    lea rsi, [r13 + rax]
+    call .gutter_eq
+    test eax, eax
+    jz .try_up
+
+    mov edx, [rsp + 8]
+    sub edx, r14d
+    mov [rsp + 24], edx
+    xor ebx, ebx
+    xor ebp, ebp
+.dn_cnt:
+    cmp ebx, [rsp + 24]
+    jge .dn_chk
+    lea eax, [ebx + 3]
+    imul eax, [rsp + 12]
+    lea rdi, [r12 + rax]
+    lea eax, [ebx + 3]
+    add eax, r14d
+    imul eax, [rsp + 12]
+    lea rsi, [r13 + rax]
+    mov ecx, [rsp + 0]
+    call .body_eq
+    add ebp, eax
+    inc ebx
+    jmp .dn_cnt
+.dn_chk:
+    cmp ebp, 3
+    jl .try_up
+    lea eax, [ebp + ebp]
+    cmp eax, [rsp + 24]
+    jl .try_up
+    mov ebx, r14d
+    jmp .apply
+
+.try_up:
+    mov eax, [rsp + 20]
+    sub eax, r14d
+    cmp eax, 3
+    jl .next_k
+    mov edi, [rsp + 20]
+    imul edi, [rsp + 12]
+    add rdi, r12
+    imul eax, [rsp + 12]
+    lea rsi, [r13 + rax]
+    call .gutter_eq
+    test eax, eax
+    jz .next_k
+
+    mov edx, [rsp + 8]
+    sub edx, r14d
+    mov [rsp + 24], edx
+    xor ebx, ebx
+    xor ebp, ebp
+.up_cnt:
+    cmp ebx, [rsp + 24]
+    jge .up_chk
+    lea eax, [ebx + 3]
+    add eax, r14d
+    imul eax, [rsp + 12]
+    lea rdi, [r12 + rax]
+    lea eax, [ebx + 3]
+    imul eax, [rsp + 12]
+    lea rsi, [r13 + rax]
+    mov ecx, [rsp + 0]
+    call .body_eq
+    add ebp, eax
+    inc ebx
+    jmp .up_cnt
+.up_chk:
+    cmp ebp, 3
+    jl .next_k
+    lea eax, [ebp + ebp]
+    cmp eax, [rsp + 24]
+    jl .next_k
+    mov ebx, r14d
+    neg ebx
+    jmp .apply
+
+.next_k:
+    inc r14d
+    jmp .k_loop
+
+.apply:
+    lea rdi, [str_sync_begin]
+    mov esi, str_sync_begin_len
+    call out_emit_bytes
+
+    lea rdi, [str_csi]
+    mov esi, str_csi_len
+    call out_emit_bytes
+    mov edi, 4
+    call out_emit_u32
+    mov edi, ';'
+    call out_emit_byte
+    mov edi, [rsp + 4]
+    sub edi, 2
+    call out_emit_u32
+    mov edi, 'r'
+    call out_emit_byte
+
+    test ebx, ebx
+    js .apply_up
+
+    lea rdi, [str_csi]
+    mov esi, str_csi_len
+    call out_emit_bytes
+    mov edi, [rsp + 4]
+    sub edi, 2
+    call out_emit_u32
+    mov edi, ';'
+    call out_emit_byte
+    mov edi, 1
+    call out_emit_u32
+    mov edi, 'H'
+    call out_emit_byte
+    mov ebp, ebx
+.lf_loop:
+    mov edi, 10
+    call out_emit_byte
+    dec ebp
+    jnz .lf_loop
+
+    lea rdi, [str_csi]
+    mov esi, str_csi_len
+    call out_emit_bytes
+    mov edi, 'r'
+    call out_emit_byte
+
+    mov eax, 3
+    imul eax, [rsp + 12]
+    lea rdi, [r13 + rax]
+    lea eax, [ebx + 3]
+    imul eax, [rsp + 12]
+    lea rsi, [r13 + rax]
+    mov ecx, [rsp + 8]
+    sub ecx, ebx
+    imul ecx, [rsp + 0]
+    shl ecx, 1
+    rep movsq
+
+    mov eax, [rsp + 4]
+    sub eax, 2
+    sub eax, ebx
+    imul eax, [rsp + 12]
+    lea rdi, [r13 + rax]
+    mov ecx, ebx
+    imul ecx, [rsp + 0]
+.inv_dn:
+    mov dword [rdi + cell.cp], -1
+    add rdi, sizeof.Cell
+    dec ecx
+    jnz .inv_dn
+    jmp .ok
+
+.apply_up:
+    neg ebx
+    lea rdi, [str_csi]
+    mov esi, str_csi_len
+    call out_emit_bytes
+    mov edi, 4
+    call out_emit_u32
+    mov edi, ';'
+    call out_emit_byte
+    mov edi, 1
+    call out_emit_u32
+    mov edi, 'H'
+    call out_emit_byte
+    mov ebp, ebx
+.ri_loop:
+    lea rdi, [str_ri]
+    mov esi, str_ri_len
+    call out_emit_bytes
+    dec ebp
+    jnz .ri_loop
+
+    lea rdi, [str_csi]
+    mov esi, str_csi_len
+    call out_emit_bytes
+    mov edi, 'r'
+    call out_emit_byte
+
+    mov r14d, [rsp + 8]
+    sub r14d, ebx
+    dec r14d
+.sh_up_loop:
+    test r14d, r14d
+    js .sh_up_done
+    lea eax, [r14d + 3]
+    imul eax, [rsp + 12]
+    lea rsi, [r13 + rax]
+    lea eax, [r14d + 3]
+    add eax, ebx
+    imul eax, [rsp + 12]
+    lea rdi, [r13 + rax]
+    mov ecx, [rsp + 0]
+    shl ecx, 1
+    rep movsq
+    dec r14d
+    jmp .sh_up_loop
+.sh_up_done:
+
+    mov eax, 3
+    imul eax, [rsp + 12]
+    lea rdi, [r13 + rax]
+    mov ecx, ebx
+    imul ecx, [rsp + 0]
+.inv_up:
+    mov dword [rdi + cell.cp], -1
+    add rdi, sizeof.Cell
+    dec ecx
+    jnz .inv_up
+
+.ok:
+    mov eax, 1
+    add rsp, 48
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+.fail:
+    xor eax, eax
+    add rsp, 48
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+.no:
+    xor eax, eax
+    ret
+
+.gutter_eq:
+    xor r8d, r8d
+    mov r9d, 1
+.ge_loop:
+    cmp r9d, 8
+    jge .ge_done
+    mov r10, r9
+    shl r10, 4
+    mov r11d, [rsi + r10 + cell.cp]
+    mov r10d, [rdi + r10 + cell.cp]
+    cmp r10d, r11d
+    jne .ge_no
+    cmp r10d, ' '
+    je .ge_next
+    mov r8d, 1
+.ge_next:
+    inc r9d
+    jmp .ge_loop
+.ge_done:
+    mov eax, r8d
+    ret
+.ge_no:
+    xor eax, eax
+    ret
+
+.body_eq:
+    add rdi, 16
+    add rsi, 16
+    sub ecx, 3
+    jle .be_no
+    shl ecx, 1
+    repe cmpsq
+    jne .be_no
+    mov eax, 1
+    ret
+.be_no:
+    xor eax, eax
     ret
 
 render_frame:
@@ -863,7 +1211,7 @@ render_frame:
     mov dword [rsp + 20], -1
     mov dword [rsp + 24], -1
     mov dword [rsp + 28], -1
-    mov dword [rsp + 32], -1
+    mov dword [rsp + 32], 0
 
     mov r12, [r15 + ctx.curr_cells]
     mov r13, [r15 + ctx.prev_cells]
@@ -872,6 +1220,11 @@ render_frame:
     xor r14d, r14d
     xor r10d, r10d
 
+    call render_try_scroll
+    test eax, eax
+    jz .row_loop
+    mov r14d, 1
+
 .row_loop:
     cmp ebx, [rsp + 4]
     jge .after_scan
@@ -879,9 +1232,7 @@ render_frame:
 .col_loop:
     cmp ebp, [rsp + 0]
     jge .next_row
-    mov eax, ebx
-    imul eax, [rsp + 0]
-    add eax, ebp
+    mov eax, [rsp + 32]
     cmp eax, [r15 + ctx.cell_cap]
     jge .after_scan
 
@@ -905,10 +1256,24 @@ render_frame:
     inc qword [r15 + ctx.dirty_cells]
 
     cmp ebx, [rsp + 16]
-    jne .move_cur
-    cmp ebp, [rsp + 12]
-    je .cur_ok
-.move_cur:
+    jne .move_cur_abs
+    mov eax, ebp
+    sub eax, [rsp + 12]
+    jz .cur_ok
+    jl .move_cur_abs
+    mov [rsp + 36], eax
+    lea rdi, [str_csi]
+    mov esi, str_csi_len
+    call out_emit_bytes
+    mov edi, [rsp + 36]
+    cmp edi, 1
+    jbe .emit_c_final
+    call out_emit_u32
+.emit_c_final:
+    mov edi, 'C'
+    call out_emit_byte
+    jmp .cur_ok
+.move_cur_abs:
     lea rdi, [str_csi]
     mov esi, str_csi_len
     call out_emit_bytes
@@ -921,36 +1286,77 @@ render_frame:
     mov edi, 'H'
     call out_emit_byte
 .cur_ok:
+    xor ecx, ecx
     mov eax, [r12 + cell.fg]
     cmp eax, [rsp + 20]
-    je .fg_ok
-    mov [rsp + 20], eax
-    xor edi, edi
-    mov esi, eax
-    call out_emit_sgr_rgb
-.fg_ok:
+    je .sgr_chk_bg
+    or ecx, 1
+.sgr_chk_bg:
     mov eax, [r12 + cell.bg]
     cmp eax, [rsp + 24]
-    je .bg_ok
-    mov [rsp + 24], eax
-    mov edi, 1
-    mov esi, eax
-    call out_emit_sgr_rgb
-.bg_ok:
+    je .sgr_chk_fl
+    or ecx, 2
+.sgr_chk_fl:
     movzx eax, word [r12 + cell.flags]
     cmp eax, [rsp + 28]
-    je .flags_ok
+    je .sgr_emit
+    or ecx, 4
+.sgr_emit:
+    test ecx, ecx
+    jz .flags_ok
+    mov [rsp + 36], ecx
+    mov dword [rsp + 40], 0
+    lea rdi, [str_csi]
+    mov esi, str_csi_len
+    call out_emit_bytes
+    test dword [rsp + 36], 1
+    jz .sgr_do_bg
+    mov eax, [r12 + cell.fg]
+    mov [rsp + 20], eax
+    lea rdi, [str_sgr_fg_p]
+    mov esi, str_sgr_fg_p_len
+    call out_emit_bytes
+    mov edi, [r12 + cell.fg]
+    call out_emit_rgb_vals
+    mov dword [rsp + 40], 1
+.sgr_do_bg:
+    test dword [rsp + 36], 2
+    jz .sgr_do_fl
+    cmp dword [rsp + 40], 0
+    je .sgr_bg_no_sep
+    mov edi, ';'
+    call out_emit_byte
+.sgr_bg_no_sep:
+    mov eax, [r12 + cell.bg]
+    mov [rsp + 24], eax
+    lea rdi, [str_sgr_bg_p]
+    mov esi, str_sgr_bg_p_len
+    call out_emit_bytes
+    mov edi, [r12 + cell.bg]
+    call out_emit_rgb_vals
+    mov dword [rsp + 40], 1
+.sgr_do_fl:
+    test dword [rsp + 36], 4
+    jz .sgr_end
+    cmp dword [rsp + 40], 0
+    je .sgr_fl_no_sep
+    mov edi, ';'
+    call out_emit_byte
+.sgr_fl_no_sep:
+    movzx eax, word [r12 + cell.flags]
     mov [rsp + 28], eax
     test eax, CELL_BOLD
-    jz .bold_off
-    lea rdi, [str_bold_on]
-    mov esi, str_bold_on_len
+    jz .sgr_bold_off
+    mov edi, '1'
+    call out_emit_byte
+    jmp .sgr_end
+.sgr_bold_off:
+    lea rdi, [str_bold_off_p]
+    mov esi, str_bold_off_p_len
     call out_emit_bytes
-    jmp .flags_ok
-.bold_off:
-    lea rdi, [str_bold_off]
-    mov esi, str_bold_off_len
-    call out_emit_bytes
+.sgr_end:
+    mov edi, 'm'
+    call out_emit_byte
 .flags_ok:
     mov eax, [rsp + 4]
     dec eax
@@ -981,6 +1387,7 @@ render_frame:
 .skip_cell:
     add r12, sizeof.Cell
     add r13, sizeof.Cell
+    inc dword [rsp + 32]
     inc ebp
     jmp .col_loop
 .next_row:
@@ -1031,16 +1438,16 @@ str_csi        db 27, '['
 str_csi_len    = $ - str_csi
 str_el         db 27, '[K'
 str_el_len     = $ - str_el
-str_sgr_fg     db 27, '[38;2;'
-str_sgr_fg_len = $ - str_sgr_fg
-str_sgr_bg     db 27, '[48;2;'
-str_sgr_bg_len = $ - str_sgr_bg
-str_bold_on    db 27, '[1m'
-str_bold_on_len = $ - str_bold_on
-str_bold_off   db 27, '[22m'
-str_bold_off_len = $ - str_bold_off
+str_sgr_fg_p     db '38;2;'
+str_sgr_fg_p_len = $ - str_sgr_fg_p
+str_sgr_bg_p     db '48;2;'
+str_sgr_bg_p_len = $ - str_sgr_bg_p
+str_bold_off_p   db '22'
+str_bold_off_p_len = $ - str_bold_off_p
 str_sync_begin db 27, '[?2026h'
 str_sync_begin_len = $ - str_sync_begin
 str_sync_end   db 27, '[?2026l'
 str_sync_end_len = $ - str_sync_end
+str_ri         db 27, 'M'
+str_ri_len     = $ - str_ri
 str_bel        db 7

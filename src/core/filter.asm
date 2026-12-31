@@ -1123,13 +1123,24 @@ filter_jump_match:
     ret
 
 filter_jump_next_error:
+    mov edi, 0x0F
+    mov esi, LVL_BIT_ERR
+    jmp filter_jump_next_lvl
+
+filter_jump_next_warn:
+    mov edi, 0xF0
+    mov esi, LVL_BIT_WARN
+
+filter_jump_next_lvl:
     push rbx
     push rbp
     push r12
     push r13
     push r14
-    sub rsp, 16
+    sub rsp, 32
     mov qword [rsp + 0], 0
+    mov [rsp + 16], edi
+    mov [rsp + 20], esi
     cmp qword [r15 + ctx.chunk_count], 0
     je .done
     mov rbx, qword [r15 + ctx.flag_arr + va.base]
@@ -1164,7 +1175,8 @@ filter_jump_next_error:
 .scan_flags:
     cmp r14, [r15 + ctx.chunk_count]
     jae .try_wrap
-    test byte [rbx + r14], 0x0F
+    movzx eax, byte [rbx + r14]
+    test eax, [rsp + 16]
     jnz .read_chunk
     inc r14
     jmp .scan_flags
@@ -1239,7 +1251,7 @@ filter_jump_next_error:
     pop r10
     pop r9
     pop r8
-    test eax, LVL_BIT_ERR
+    test eax, [rsp + 20]
     jnz .found
 .rc_p_next:
     mov r8, r11
@@ -1275,7 +1287,7 @@ filter_jump_next_error:
     pop r10
     pop r9
     pop r8
-    test eax, LVL_BIT_ERR
+    test eax, [rsp + 20]
     jnz .found
 .ls_next:
     mov r8, r11
@@ -1313,7 +1325,7 @@ filter_jump_next_error:
 .ftz:
     mov qword [r15 + ctx.top_line], 0
 .done:
-    add rsp, 16
+    add rsp, 32
     pop r14
     pop r13
     pop r12
@@ -1322,13 +1334,24 @@ filter_jump_next_error:
     ret
 
 filter_jump_prev_error:
+    mov edi, 0x0F
+    mov esi, LVL_BIT_ERR
+    jmp filter_jump_prev_lvl
+
+filter_jump_prev_warn:
+    mov edi, 0xF0
+    mov esi, LVL_BIT_WARN
+
+filter_jump_prev_lvl:
     push rbx
     push rbp
     push r12
     push r13
     push r14
-    sub rsp, 16
+    sub rsp, 32
     mov qword [rsp + 0], 0
+    mov [rsp + 16], edi
+    mov [rsp + 20], esi
     cmp qword [r15 + ctx.chunk_count], 0
     je .done
     cmp qword [r15 + ctx.total_lines], 0
@@ -1384,7 +1407,8 @@ filter_jump_prev_error:
     dec r14
 
 .scan_flags:
-    test byte [rbx + r14], 0x0F
+    movzx eax, byte [rbx + r14]
+    test eax, [rsp + 16]
     jnz .read_chunk
     test r14, r14
     jz .try_wrap
@@ -1462,7 +1486,7 @@ filter_jump_prev_error:
     pop r10
     pop r9
     pop r8
-    test eax, LVL_BIT_ERR
+    test eax, [rsp + 20]
     jz .rc_p_next
     mov [rsp + 8], rbp
 .rc_p_next:
@@ -1499,7 +1523,7 @@ filter_jump_prev_error:
     pop r10
     pop r9
     pop r8
-    test eax, LVL_BIT_ERR
+    test eax, [rsp + 20]
     jz .ls_next
     mov [rsp + 8], rbp
 .ls_next:
@@ -1546,7 +1570,7 @@ filter_jump_prev_error:
 .ftz:
     mov qword [r15 + ctx.top_line], 0
 .done:
-    add rsp, 16
+    add rsp, 32
     pop r14
     pop r13
     pop r12

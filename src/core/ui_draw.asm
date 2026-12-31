@@ -1379,6 +1379,88 @@ ui_draw:
 .st_rdy:
     cmp dword [r15 + ctx.index_done], 0
     je .st_idx
+    cmp dword [r15 + ctx.is_pipe], 0
+    jne .st_rdy_plain
+    cmp r12d, 64
+    jl .st_rdy_plain
+    mov dword [rsp], TH_BG_BAR
+    lea edi, [r12d - 21]
+    lea esi, [r13d - 1]
+    lea rdx, [ui_str_rdy]
+    mov ecx, ui_str_rdy_len
+    mov r8d, 5
+    mov r9d, TH_LVL_INFO
+    call render_put_text_bg
+
+    mov rax, [r15 + ctx.index_ms]
+    cmp rax, 1000
+    jae .st_rdy_sec
+    mov rdx, rax
+    lea edi, [r12d - 15]
+    lea esi, [r13d - 1]
+    mov ecx, TH_FG_MUTED
+    mov r8d, TH_BG_BAR
+    call render_put_num
+    lea ebx, [r12d - 15 + eax]
+    mov edi, ebx
+    lea esi, [r13d - 1]
+    mov edx, 'm'
+    mov ecx, TH_FG_MUTED
+    mov r8d, TH_BG_BAR
+    xor r9d, r9d
+    call render_put_cell
+    lea edi, [ebx + 1]
+    lea esi, [r13d - 1]
+    mov edx, 's'
+    mov ecx, TH_FG_MUTED
+    mov r8d, TH_BG_BAR
+    xor r9d, r9d
+    call render_put_cell
+    jmp .status_simd
+
+.st_rdy_sec:
+    xor edx, edx
+    mov ecx, 100
+    div rcx
+    xor edx, edx
+    mov ecx, 10
+    div rcx
+    cmp rax, 9999
+    jbe .st_sec_ok
+    mov eax, 9999
+.st_sec_ok:
+    mov ebp, edx
+    mov rdx, rax
+    lea edi, [r12d - 15]
+    lea esi, [r13d - 1]
+    mov ecx, TH_FG_MUTED
+    mov r8d, TH_BG_BAR
+    call render_put_num
+    lea ebx, [r12d - 15 + eax]
+    mov edi, ebx
+    lea esi, [r13d - 1]
+    mov edx, '.'
+    mov ecx, TH_FG_MUTED
+    mov r8d, TH_BG_BAR
+    xor r9d, r9d
+    call render_put_cell
+    lea edi, [ebx + 1]
+    lea esi, [r13d - 1]
+    lea edx, [ebp + '0']
+    mov ecx, TH_FG_MUTED
+    mov r8d, TH_BG_BAR
+    xor r9d, r9d
+    call render_put_cell
+    lea edi, [ebx + 2]
+    lea esi, [r13d - 1]
+    mov edx, 's'
+    mov ecx, TH_FG_MUTED
+    mov r8d, TH_BG_BAR
+    xor r9d, r9d
+    call render_put_cell
+    jmp .status_simd
+
+.st_rdy_plain:
     lea rdx, [ui_str_rdy]
     mov ecx, ui_str_rdy_len
     mov r9d, TH_LVL_INFO
