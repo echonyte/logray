@@ -20,6 +20,11 @@ jobs:
       - name: Build and test Linux64
         run: |
           VER="${GITHUB_REF_NAME#v}"
+          FILE_VER="$(tr -d '\r\n' < VERSION)"
+          if [ "$VER" != "$FILE_VER" ]; then
+            echo "ERROR: tag version ($VER) != VERSION file ($FILE_VER)"
+            exit 1
+          fi
           mkdir -p build
           fasm src/build_tui_lin64.asm build/logray
           fasm src/build_tests_lin64.asm build/logray_tests
