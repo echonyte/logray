@@ -53,9 +53,35 @@ logray -h | --version
 - Поток из `stdin` пишется во временный файл (до 2 ГБ) и удаляется при закрытии.
 - Для английских или ISO-дат в `journalctl`: `LC_ALL=C journalctl -u ssh -f | logray` или `-o short-iso`.
 
+## Установка
+
+Готовые бинарники и `.deb`-пакеты лежат в [Releases](https://github.com/echonyte/logray/releases).
+
+Linux (статический бинарник):
+
+```bash
+wget -qO /tmp/logray https://github.com/echonyte/logray/releases/latest/download/logray \
+  && chmod +x /tmp/logray \
+  && sudo mv /tmp/logray /usr/local/bin/logray
+```
+
+Debian / Ubuntu (`.deb`):
+
+```bash
+wget -qO /tmp/logray.deb https://github.com/echonyte/logray/releases/download/v1.0.0/logray_1.0.0_amd64.deb \
+  && sudo dpkg -i /tmp/logray.deb \
+  && rm -f /tmp/logray.deb
+```
+
+Windows (PowerShell):
+
+```powershell
+Invoke-WebRequest https://github.com/echonyte/logray/releases/latest/download/logray.exe -OutFile logray.exe
+```
+
 ## Сборка
 
-Нужен `fasm` 1.73+. Готовые бинарники и `.deb` публикуются в GitHub Releases.
+Нужен `fasm` 1.73+.
 
 ```bash
 fasm src/build_tui_win64.asm build/logray.exe
