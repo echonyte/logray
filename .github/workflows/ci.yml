@@ -89,8 +89,10 @@ jobs:
 
       - name: Check non-TTY exit code
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false
           .\build\logray.exe | Out-Null
           if ($LASTEXITCODE -ne 1) { exit 1 }
+          exit 0
 
       - uses: actions/upload-artifact@v4
         with:
