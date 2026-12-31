@@ -16,7 +16,7 @@ jobs:
 
       - name: Check LF line endings
         run: |
-          if grep -rnI $'\r' src scripts README.md README.ru.md Makefile .github; then
+          if grep -rnI $'\r' src scripts VERSION README.md README.ru.md Makefile .github; then
             echo "Found CRLF line endings"
             exit 1
           fi
@@ -39,10 +39,11 @@ jobs:
 
       - name: Build and test .deb package
         run: |
-          python3 scripts/build_deb.py
-          dpkg-deb --info build/logray_1.0.0_amd64.deb
-          dpkg-deb --contents build/logray_1.0.0_amd64.deb
-          sudo dpkg -i build/logray_1.0.0_amd64.deb
+          VER="$(tr -d '\r\n' < VERSION)"
+          python3 scripts/build_deb.py "$VER"
+          dpkg-deb --info "build/logray_${VER}_amd64.deb"
+          dpkg-deb --contents "build/logray_${VER}_amd64.deb"
+          sudo dpkg -i "build/logray_${VER}_amd64.deb"
           command -v logray
 
       - uses: actions/upload-artifact@v4
@@ -50,7 +51,7 @@ jobs:
           name: logray-linux-amd64
           path: |
             build/logray
-            build/logray_1.0.0_amd64.deb
+            build/logray_*_amd64.deb
 
   windows:
     runs-on: windows-latest

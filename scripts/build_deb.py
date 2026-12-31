@@ -5,7 +5,12 @@ import os
 import sys
 import tarfile
 
-VERSION = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("LOGRAY_VERSION", "1.0.0")
+def read_version():
+    with open("VERSION", "r", encoding="utf-8") as f:
+        return f.read().strip()
+
+
+VERSION = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("LOGRAY_VERSION", read_version())
 MAINTAINER = os.environ.get("LOGRAY_MAINTAINER", "echonyte (echotry) <https://github.com/echonyte>")
 BUILD_EPOCH = int(os.environ.get("SOURCE_DATE_EPOCH", "1767139200"))
 BIN_PATH = os.path.join("build", "logray")

@@ -285,7 +285,8 @@ cli_check_flags:
 
 cli_flg_help db '--help'
 cli_flg_ver  db '--version'
-cli_str_ver  db 'logray 1.0.0', 10
+cli_str_ver  db 'logray '
+             file '../../VERSION'
 cli_str_ver_len = $ - cli_str_ver
 cli_str_help db 'Usage: logray [file]', 10
              db '       logray -h | --help', 10
