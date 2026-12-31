@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.asm text eol=lf
+*.inc text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+Makefile text eol=lf
+*.exe binary
+*.deb binary

@@ -1,0 +1,85 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install FASM
+        run: sudo apt-get update && sudo apt-get install -y fasm
+
+      - name: Check LF line endings
+        run: |
+          if grep -rnI $'\r' src scripts README.md README.ru.md Makefile .github; then
+            echo "Found CRLF line endings"
+            exit 1
+          fi
+
+      - name: Build and test Linux64
+        run: |
+          mkdir -p build
+          fasm src/build_tui_lin64.asm build/logray
+          fasm src/build_tests_lin64.asm build/logray_tests
+          chmod +x build/logray build/logray_tests
+          ./build/logray_tests
+
+      - name: Check non-TTY exit code
+        run: |
+          set +e
+          ./build/logray > /dev/null 2>&1
+          code=$?
+          set -e
+          test "$code" -eq 1
+
+      - name: Build and test .deb package
+        run: |
+          python3 scripts/build_deb.py
+          dpkg-deb --info build/logray_1.0.0_amd64.deb
+          dpkg-deb --contents build/logray_1.0.0_amd64.deb
+          sudo dpkg -i build/logray_1.0.0_amd64.deb
+          command -v logray
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logray-linux-amd64
+          path: |
+            build/logray
+            build/logray_1.0.0_amd64.deb
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download FASM 1.73.35
+        run: |
+          Invoke-WebRequest -Uri "https://flatassembler.net/fasmw17335.zip" -OutFile "fasm.zip"
+          Expand-Archive -Path "fasm.zip" -DestinationPath "fasm"
+          Remove-Item "fasm.zip"
+
+      - name: Build Win64
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          .\fasm\FASM.EXE src/build_tui_win64.asm build/logray.exe
+          .\fasm\FASM.EXE src/build_tests_win64.asm build/logray_tests.exe
+
+      - name: Run Win64 tests
+        run: |
+          .\build\logray_tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check non-TTY exit code
+        run: |
+          .\build\logray.exe | Out-Null
+          if ($LASTEXITCODE -ne 1) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logray-windows-amd64
+          path: build/logray.exe

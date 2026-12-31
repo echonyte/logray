@@ -1,0 +1,13 @@
+build/
+*.exe
+*.deb
+*.tmp
+*.log
+*.o
+*.obj
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

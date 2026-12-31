@@ -1,0 +1,29 @@
+logray Software License
+Copyright (c) 2026 echonyte (echotry). All rights reserved.
+
+1. Grant of License
+echonyte (echotry) ("Licensor") grants you a royalty-free, non-exclusive, non-transferable license to download, inspect the source code, build, copy, run, and deploy internally within your organization (including via internal servers, cloud infrastructure, containers, internal repositories, and contractors working solely for your organization) unmodified official versions of logray (official source code or official releases) for personal, commercial, or internal business use, conditioned on your compliance with this license.
+
+2. Restrictions
+You may not:
+(a) redistribute, publish, sell, lease, sublicense, bundle, or mirror source code or binary builds to third parties, or offer logray as a hosted or managed service to third parties, except as permitted in Sections 3 and 4;
+(b) publish, distribute, or operate modified versions, derivative works, or independent forks of logray, except as permitted in Section 3;
+(c) rebrand logray, remove or alter any copyright or license notices, or pass off unofficial builds as official releases of logray or echonyte (echotry).
+
+3. Contributions
+You may clone the official repository locally (or fork it on the same code-hosting platform, such as GitHub or GitLab) and modify, build, test, and (in such a fork) push the source code solely to prepare, submit, review, and verify pull requests, patches, or bug reports for the official upstream repository. You may not publish or distribute releases, prebuilt binaries, packages, or build artifacts from a fork (excluding temporary CI artifacts generated solely by automated build or pull-request checks), use modified builds for general or production use, or maintain a fork as an ongoing independent project. You are not required to delete an inactive fork afterward, provided you do not distribute builds from it or market or present it as an independent product or unofficial release. By submitting a contribution, you grant Licensor a perpetual, worldwide, royalty-free, irrevocable license to use, reproduce, modify, distribute, sublicense, and relicense that contribution as part of logray.
+
+4. Package Managers and Repositories
+Public package managers and software repositories (including winget, Scoop, Homebrew, AUR, Nix, APT repositories, Chocolatey, and similar systems) may index, package, and distribute unmodified official releases of logray (official release binaries or packages, or binaries compiled without modification from official tagged source code) without charging a fee for logray. Packaging metadata, build or install scripts, shims, wrapper scripts, target-OS installation paths, and standard non-functional packaging steps (such as binary stripping, repository code signing, or dynamic-linker path adjustments) may be applied solely as required by the package ecosystem, provided logray's source code is not modified and functionality, behavior, and branding are not altered. Each package must:
+(a) retain the official logray name and branding (package-ecosystem identifiers such as logray-bin or echonyte.logray are permitted);
+(b) include this license and preserve all copyright notices; and
+(c) reference the official upstream release or source repository.
+
+5. Reservation of Rights
+logray is licensed, not sold. Licensor reserves all rights not expressly granted under this license, including all rights in the logray and echonyte (echotry) names and branding.
+
+6. Termination
+This license terminates automatically upon any breach of its terms. Solely for a first-time administrative omission under Section 4(b) or 4(c), your license is automatically reinstated if you fully cure the breach within 30 days after receiving written notice from Licensor; no cure or reinstatement right applies to any other breach or to any repeat breach. Upon termination, you must immediately cease all use and distribution of logray and delete all copies in your possession or control. Termination does not waive any rights or remedies of Licensor for prior breaches. Sections 5, 7, and the contribution license in Section 3 survive termination.
+
+7. Warranty Disclaimer and Limitation of Liability
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, LOGRAY IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL LICENSOR BE LIABLE FOR ANY CLAIM, DAMAGES (INCLUDING DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES), OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION WITH LOGRAY OR ITS USE.
