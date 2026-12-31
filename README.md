@@ -4,7 +4,7 @@ English | [Русский](README.ru.md)
 
 Console log viewer with a built-in editor, written in x86-64 Flat Assembler (FASM).
 Files open read-only until you enter edit mode and save.
-One 74 KB `.exe` on Windows (`KERNEL32.DLL` + `USER32.DLL`) and one 71 KB static ELF64 binary on Linux (no libc).
+One 75 KB `.exe` on Windows (`KERNEL32.DLL` + `USER32.DLL`) and one 73 KB static ELF64 binary on Linux (no libc).
 Requires Windows 10/11 (x64) or Linux (x86-64).
 
 ## Usage

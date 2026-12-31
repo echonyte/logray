@@ -1393,6 +1393,22 @@ start:
     mov dword [r15 + ctx.cols], 80
     mov dword [r15 + ctx.rows], 25
 
+    mov dword [r15 + ctx.sel_active], 1
+    mov dword [ev_buf + ev.type], UI_EVENT_MOUSE
+    mov dword [ev_buf + ev.code], MOUSE_DOWN
+    mov dword [ev_buf + ev.extra], 1
+    mov dword [ev_buf + ev.x], 78
+    mov dword [ev_buf + ev.y], 22
+    lea rdi, [ev_buf]
+    call ui_handle_event
+    cmp dword [r15 + ctx.sel_active], 1
+    jne .fail
+    mov dword [ev_buf + ev.code], MOUSE_UP
+    mov dword [ev_buf + ev.extra], 0
+    lea rdi, [ev_buf]
+    call ui_handle_event
+    mov dword [r15 + ctx.sel_active], 0
+
     call file_close_current
     lea rdi, [t_insp_test_name]
     mov esi, t_insp_test_name_len

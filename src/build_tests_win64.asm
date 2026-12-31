@@ -1024,6 +1024,7 @@ start:
     mov dword [r15 + ctx.view_mode], MODE_ALL
     mov qword [r15 + ctx.total_lines], 100
     mov qword [r15 + ctx.cur_line], 0
+    mov dword [r15 + ctx.sel_active], 1
     mov dword [r15 + ctx.cols], 80
     mov dword [r15 + ctx.rows], 25
     mov dword [ev_buf + ev.type], UI_EVENT_MOUSE
@@ -1033,8 +1034,12 @@ start:
     mov dword [ev_buf + ev.y], 22
     lea rdi, [ev_buf]
     call ui_handle_event
-    cmp qword [r15 + ctx.cur_line], 90
+    cmp qword [r15 + ctx.top_line], 75
     jb .fail_ui
+    cmp dword [r15 + ctx.sel_active], 1
+    jne .fail_ui
+    cmp qword [r15 + ctx.cur_line], 0
+    jne .fail_ui
     cmp dword [r15 + ctx.sb_dragging], 1
     jne .fail_ui
 
@@ -1045,7 +1050,9 @@ start:
     mov dword [ev_buf + ev.y], 3
     lea rdi, [ev_buf]
     call ui_handle_event
-    cmp qword [r15 + ctx.cur_line], 0
+    cmp qword [r15 + ctx.top_line], 0
+    jne .fail_ui
+    cmp dword [r15 + ctx.sel_active], 1
     jne .fail_ui
 
     mov dword [ev_buf + ev.type], UI_EVENT_MOUSE
@@ -1063,8 +1070,9 @@ start:
     mov dword [ev_buf + ev.y], 22
     lea rdi, [ev_buf]
     call ui_handle_event
-    cmp qword [r15 + ctx.cur_line], 0
+    cmp qword [r15 + ctx.top_line], 0
     jne .fail_ui
+    mov dword [r15 + ctx.sel_active], 0
 
     mov edi, 0x2705
     call render_sanitize_cp

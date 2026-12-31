@@ -386,7 +386,7 @@ ui_view_apply_want_col:
     mov qword [r15 + ctx.cur_byte], 0
     jmp ui_view_clamp_horiz
 
-VP_COPY_CAP = 1048576
+VP_COPY_CAP = 16777216
 
 ui_toggle_mode:
     mov dword [r15 + ctx.sel_active], 0
@@ -420,28 +420,277 @@ ui_copy_cur_line:
 .done:
     ret
 .copy_sel:
+    cmp rcx, r8
+    jne .cs_multi
+    push rbx
+    push r12
+    push r13
+    mov r12, rdx
+    mov r13, r9
+    mov rdi, rcx
+    call vp_read_view_line
+    test rax, rax
+    jz .cs1_out
+    cmp r13, rdx
+    jbe .cs1_ok
+    mov r13, rdx
+.cs1_ok:
+    cmp r12, r13
+    jae .cs1_out
+    lea rdi, [rax + r12]
+    mov rsi, r13
+    sub rsi, r12
+    call sys_clipboard_set_u8
+    lea rax, [ui_str_copied]
+    mov [r15 + ctx.status_msg], rax
+    mov dword [r15 + ctx.status_msg_len], ui_str_copied_len
+    mov dword [r15 + ctx.status_kind], ST_INFO
+.cs1_out:
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+.cs_multi:
     push rbx
     push rbp
     push r12
     push r13
     push r14
-    sub rsp, 32
+    sub rsp, 64
     mov [rsp + 0], rcx
     mov [rsp + 8], rdx
     mov [rsp + 16], r8
     mov [rsp + 24], r9
+    mov dword [rsp + 32], 0
     mov edi, VP_COPY_CAP
     call sys_alloc
     test rax, rax
     jz .cs_out
     mov rbx, rax
     xor ebp, ebp
+    cmp dword [r15 + ctx.view_mode], MODE_FILTER
+    je .cs_flt_init
+    cmp qword [r15 + ctx.cp_count], 0
+    je .cs_flt_init
+
+    mov rdi, [rsp + 0]
+    call vp_find_checkpoint
+    shl rax, 4
+    mov rcx, qword [r15 + ctx.cp_arr + va.base]
+    mov r14, [rcx + rax + cp.byte_off]
+    mov r12, [rcx + rax + cp.line_num]
+    mov [rsp + 40], r14
+    mov rdi, [r15 + ctx.file_handle_ui]
+    mov rsi, [r15 + ctx.ui_read_buf]
+    mov rdx, VP_READ_SIZE
+    mov rcx, r14
+    call sys_pread
+    cmp rax, 0
+    jle .cs_send
+    add [rsp + 40], rax
+    mov r13, [r15 + ctx.ui_read_buf]
+    lea r14, [r13 + rax]
+.cs_skip:
+    cmp r12, [rsp + 0]
+    jae .cs_stream
+    cmp r13, r14
+    jb .cs_sk_b
+    mov rdi, [r15 + ctx.file_handle_ui]
+    mov rsi, [r15 + ctx.ui_read_buf]
+    mov rdx, VP_READ_SIZE
+    mov rcx, [rsp + 40]
+    call sys_pread
+    cmp rax, 0
+    jle .cs_send
+    add [rsp + 40], rax
+    mov r13, [r15 + ctx.ui_read_buf]
+    lea r14, [r13 + rax]
+.cs_sk_b:
+    cmp byte [r13], 10
+    jne .cs_sk_inc
+    inc r12
+.cs_sk_inc:
+    inc r13
+    jmp .cs_skip
+
+.cs_stream:
+    cmp r12, [rsp + 16]
+    ja .cs_send
+    cmp r13, r14
+    jb .cs_have
+    mov rdi, [r15 + ctx.file_handle_ui]
+    mov rsi, [r15 + ctx.ui_read_buf]
+    mov rdx, VP_READ_SIZE
+    mov rcx, [rsp + 40]
+    call sys_pread
+    cmp rax, 0
+    jle .cs_send
+    add [rsp + 40], rax
+    mov r13, [r15 + ctx.ui_read_buf]
+    lea r14, [r13 + rax]
+.cs_have:
+    mov r8, r13
+.cs_fnl:
+    cmp r8, r14
+    jae .cs_refill
+    cmp byte [r8], 10
+    je .cs_eol
+    inc r8
+    jmp .cs_fnl
+.cs_refill:
+    mov rax, [r15 + ctx.ui_read_buf]
+    cmp r13, rax
+    jbe .cs_eol
+    mov rcx, r14
+    sub rcx, r13
+    mov [rsp + 48], rcx
+    mov rdi, rax
+    mov rsi, r13
+    rep movsb
+    mov rcx, [rsp + 48]
+    mov rdx, VP_READ_SIZE
+    sub rdx, rcx
+    test rdx, rdx
+    jle .cs_eof_part
+    mov rdi, [r15 + ctx.file_handle_ui]
+    mov rsi, [r15 + ctx.ui_read_buf]
+    add rsi, rcx
+    mov rcx, [rsp + 40]
+    call sys_pread
+    mov rcx, [rsp + 48]
+    cmp rax, 0
+    jle .cs_eof_part
+    add [rsp + 40], rax
+    mov r13, [r15 + ctx.ui_read_buf]
+    lea r8, [r13 + rcx]
+    lea r14, [r8 + rax]
+    jmp .cs_fnl
+.cs_eof_part:
+    mov r13, [r15 + ctx.ui_read_buf]
+    lea r14, [r13 + rcx]
+    mov r8, r14
+.cs_eol:
+    mov [rsp + 56], r8
+    mov rax, r13
+    mov rdx, r8
+    sub rdx, r13
+    test rdx, rdx
+    jz .cs_ncr
+    cmp byte [rax + rdx - 1], 13
+    jne .cs_ncr
+    dec rdx
+.cs_ncr:
+    cmp dword [r15 + ctx.ansi_mode], 0
+    jne .cs_slice
+    mov r9, [r15 + ctx.scratch_buf]
+    test r9, r9
+    jz .cs_slice
+    mov rcx, rdx
+    cmp rcx, 4096
+    jbe .cs_asc
+    mov rcx, 4096
+.cs_asc:
+    xor r10d, r10d
+.cs_ascan:
+    cmp r10, rcx
+    jae .cs_slice
+    cmp byte [rax + r10], 27
+    je .cs_astrip
+    inc r10
+    jmp .cs_ascan
+.cs_astrip:
+    mov [rsp + 48], r14
+    mov rdi, rax
+    mov rsi, rdx
+    mov rdx, r9
+    mov ecx, 4096
+    call ansi_strip_to_buf
+    mov r14, [rsp + 48]
+    mov rdx, rax
+    mov rax, [r15 + ctx.scratch_buf]
+    test rdx, rdx
+    jz .cs_slice
+    cmp byte [rax + rdx - 1], 13
+    jne .cs_slice
+    dec rdx
+.cs_slice:
+    xor r9d, r9d
+    cmp r12, [rsp + 0]
+    jne .cs_sb_ok
+    mov r9, [rsp + 8]
+.cs_sb_ok:
+    mov r10, rdx
+    cmp r12, [rsp + 16]
+    jne .cs_eb_ok
+    mov rcx, [rsp + 24]
+    cmp rcx, r10
+    jae .cs_eb_ok
+    mov r10, rcx
+.cs_eb_ok:
+    cmp r9, r10
+    jae .cs_snl
+    mov rcx, r10
+    sub rcx, r9
+    mov edx, VP_COPY_CAP
+    sub edx, ebp
+    cmp rcx, rdx
+    jbe .cs_scp
+    mov rcx, rdx
+    mov dword [rsp + 32], 1
+.cs_scp:
+    lea rdi, [rbx + rbp]
+    lea rsi, [rax + r9]
+    add rbp, rcx
+    rep movsb
+    cmp dword [rsp + 32], 0
+    jne .cs_send
+.cs_snl:
+    cmp r12, [rsp + 16]
+    jae .cs_send
+    cmp ebp, VP_COPY_CAP
+    jb .cs_put_nl
+    mov dword [rsp + 32], 1
+    jmp .cs_send
+.cs_put_nl:
+    mov byte [rbx + rbp], 10
+    inc ebp
+    mov r13, [rsp + 56]
+    cmp r13, r14
+    jb .cs_adv_nl
+.cs_skip_rest:
+    mov rdi, [r15 + ctx.file_handle_ui]
+    mov rsi, [r15 + ctx.ui_read_buf]
+    mov rdx, VP_READ_SIZE
+    mov rcx, [rsp + 40]
+    call sys_pread
+    cmp rax, 0
+    jle .cs_send
+    add [rsp + 40], rax
+    mov r13, [r15 + ctx.ui_read_buf]
+    lea r14, [r13 + rax]
+.cs_sr_scan:
+    cmp r13, r14
+    jae .cs_skip_rest
+    cmp byte [r13], 10
+    je .cs_adv_nl
+    inc r13
+    jmp .cs_sr_scan
+.cs_adv_nl:
+    inc r13
+    inc r12
+    jmp .cs_stream
+
+.cs_flt_init:
     mov r12, [rsp + 0]
 .cs_loop:
     cmp r12, [rsp + 16]
     ja .cs_send
     cmp ebp, VP_COPY_CAP
-    jae .cs_send
+    jb .cs_flt_rd
+    mov dword [rsp + 32], 1
+    jmp .cs_send
+.cs_flt_rd:
     mov rdi, r12
     call vp_read_view_line
     test rax, rax
@@ -468,16 +717,22 @@ ui_copy_cur_line:
     cmp rcx, rdx
     jbe .cs_cp
     mov rcx, rdx
+    mov dword [rsp + 32], 1
 .cs_cp:
     lea rdi, [rbx + rbp]
     lea rsi, [rax + r13]
     add rbp, rcx
     rep movsb
+    cmp dword [rsp + 32], 0
+    jne .cs_send
 .cs_nl:
     cmp r12, [rsp + 16]
     jae .cs_next
     cmp ebp, VP_COPY_CAP
-    jae .cs_send
+    jb .cs_fnl_put
+    mov dword [rsp + 32], 1
+    jmp .cs_send
+.cs_fnl_put:
     mov byte [rbx + rbp], 10
     inc ebp
 .cs_next:
@@ -489,12 +744,20 @@ ui_copy_cur_line:
     call sys_clipboard_set_u8
     mov rdi, rbx
     call sys_free
+    cmp dword [rsp + 32], 0
+    jne .cs_trunc
     lea rax, [ui_str_copied]
     mov [r15 + ctx.status_msg], rax
     mov dword [r15 + ctx.status_msg_len], ui_str_copied_len
     mov dword [r15 + ctx.status_kind], ST_INFO
+    jmp .cs_out
+.cs_trunc:
+    lea rax, [ed_str_copied_trunc]
+    mov [r15 + ctx.status_msg], rax
+    mov dword [r15 + ctx.status_msg_len], ed_str_copied_trunc_len
+    mov dword [r15 + ctx.status_kind], ST_WARN
 .cs_out:
-    add rsp, 32
+    add rsp, 64
     pop r14
     pop r13
     pop r12
@@ -1539,12 +1802,48 @@ ui_handle_event:
     mov dword [r15 + ctx.sel_active], 1
     cmp ecx, 3
     jge .mt_y0
+    cmp dword [r15 + ctx.view_mode], MODE_FILTER
+    je .mt_up_f
+    cmp qword [r15 + ctx.top_line], 0
+    je .mt_up_c
+    dec qword [r15 + ctx.top_line]
+    jmp .mt_up_c
+.mt_up_f:
+    cmp qword [r15 + ctx.filter_top], 0
+    je .mt_up_c
+    dec qword [r15 + ctx.filter_top]
+.mt_up_c:
     mov ecx, 3
 .mt_y0:
     mov edx, [r15 + ctx.rows]
     sub edx, 3
     cmp ecx, edx
     jle .mt_y1
+    mov r8d, [r15 + ctx.rows]
+    sub r8d, 5
+    cmp r8d, 1
+    jge .mt_vh
+    mov r8d, 1
+.mt_vh:
+    cmp dword [r15 + ctx.view_mode], MODE_FILTER
+    je .mt_dn_f
+    mov r9, [r15 + ctx.total_lines]
+    cmp r9, r8
+    jbe .mt_dn_c
+    sub r9, r8
+    cmp [r15 + ctx.top_line], r9
+    jae .mt_dn_c
+    inc qword [r15 + ctx.top_line]
+    jmp .mt_dn_c
+.mt_dn_f:
+    mov r9, [r15 + ctx.total_matches]
+    cmp r9, r8
+    jbe .mt_dn_c
+    sub r9, r8
+    cmp [r15 + ctx.filter_top], r9
+    jae .mt_dn_c
+    inc qword [r15 + ctx.filter_top]
+.mt_dn_c:
     mov ecx, edx
 .mt_y1:
     jmp .vp_apply
@@ -1594,23 +1893,20 @@ ui_handle_event:
     jz .done
     mov dword [r15 + ctx.sb_dragging], 1
 .sb_apply:
-    mov dword [r15 + ctx.sel_active], 0
     mov edi, ecx
     cmp dword [r15 + ctx.view_mode], MODE_FILTER
     je .sb_flt
     mov rsi, [r15 + ctx.total_lines]
     call ui_calc_sb_drag
     mov [r15 + ctx.top_line], rax
-    mov [r15 + ctx.cur_line], rdx
     mov dword [r15 + ctx.tail_paused], 1
-    jmp ui_clamp_scroll
+    ret
 .sb_flt:
     mov rsi, [r15 + ctx.total_matches]
     call ui_calc_sb_drag
     mov [r15 + ctx.filter_top], rax
-    mov [r15 + ctx.filter_cur], rdx
     mov dword [r15 + ctx.tail_paused], 1
-    jmp ui_clamp_scroll
+    ret
 
 .vp_click:
     test dword [rdi + ev.extra], 1
@@ -1789,18 +2085,18 @@ ui_handle_event:
     cmp qword [r15 + ctx.top_line], 3
     jb .wu_z
     sub qword [r15 + ctx.top_line], 3
-    ret
+    jmp .w_drag_sync
 .wu_z:
     mov qword [r15 + ctx.top_line], 0
-    ret
+    jmp .w_drag_sync
 .wu_f:
     cmp qword [r15 + ctx.filter_top], 3
     jb .wuf_z
     sub qword [r15 + ctx.filter_top], 3
-    ret
+    jmp .w_drag_sync
 .wuf_z:
     mov qword [r15 + ctx.filter_top], 0
-    ret
+    jmp .w_drag_sync
 .w_left:
     cmp dword [r15 + ctx.horiz_off], 4
     jb .wl_z
@@ -1828,9 +2124,9 @@ ui_handle_event:
     sub rdx, rax
     add qword [r15 + ctx.top_line], 3
     cmp [r15 + ctx.top_line], rdx
-    jbe .done
+    jbe .w_drag_sync
     mov [r15 + ctx.top_line], rdx
-    ret
+    jmp .w_drag_sync
 .wd_f:
     mov rdx, [r15 + ctx.total_matches]
     cmp rdx, rax
@@ -1838,9 +2134,27 @@ ui_handle_event:
     sub rdx, rax
     add qword [r15 + ctx.filter_top], 3
     cmp [r15 + ctx.filter_top], rdx
-    jbe .done
+    jbe .w_drag_sync
     mov [r15 + ctx.filter_top], rdx
-    ret
+.w_drag_sync:
+    cmp dword [r15 + ctx.text_dragging], 0
+    je .done
+    cmp dword [r15 + ctx.has_file], 0
+    je .done
+    mov dword [r15 + ctx.sel_active], 1
+    mov eax, [r15 + ctx.mouse_x]
+    mov ecx, [r15 + ctx.mouse_y]
+    cmp ecx, 3
+    jge .wds_y0
+    mov ecx, 3
+.wds_y0:
+    mov edx, [r15 + ctx.rows]
+    sub edx, 3
+    cmp ecx, edx
+    jle .wds_y1
+    mov ecx, edx
+.wds_y1:
+    jmp .vp_apply
 .w_right:
     add dword [r15 + ctx.horiz_off], 4
     ret

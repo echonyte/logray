@@ -799,9 +799,9 @@ sys_clipboard_set_u8:
     win_enter 16
     mov r12, rdi
     mov r13, rsi
-    cmp r13, 65536
+    cmp r13, 16777216
     jbe .len_ok
-    mov r13, 65536
+    mov r13, 16777216
 .len_ok:
     mov ecx, 0x0002
     lea rdx, [r13 * 2 + 2]

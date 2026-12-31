@@ -751,25 +751,47 @@ editor_ui_handle_event:
     ret
 .k_copy:
     push rbx
+    push rbp
     push r12
-    sub rsp, 8
+    push r13
+    push r14
     xor r12d, r12d
     mov rbx, [r15 + ctx.edit_ptr]
     call editor_ui_get_sel_range
     test eax, eax
     jz .kc_line
     sub rdx, rcx
-    cmp rdx, ED_TMP_CAP
-    jbe .kc_len
-    mov rdx, ED_TMP_CAP
+    cmp rdx, ED_CLIP_CAP
+    jbe .kc_cap_ok
+    mov rdx, ED_CLIP_CAP
     mov r12d, 1
-.kc_len:
+.kc_cap_ok:
+    cmp rdx, ED_TMP_CAP
+    ja .kc_big
     mov rdi, rcx
     mov rsi, [rbx + ed.tmp_buf]
     call editor_read_range
     mov rdi, [rbx + ed.tmp_buf]
     mov rsi, rax
     call sys_clipboard_set_u8
+    jmp .kc_done
+.kc_big:
+    mov r13, rcx
+    mov r14, rdx
+    mov rdi, r14
+    call sys_alloc
+    test rax, rax
+    jz .kc_ret
+    mov rbp, rax
+    mov rdi, r13
+    mov rsi, rbp
+    mov rdx, r14
+    call editor_read_range
+    mov rdi, rbp
+    mov rsi, rax
+    call sys_clipboard_set_u8
+    mov rdi, rbp
+    call sys_free
     jmp .kc_done
 .kc_line:
     mov rdi, [rbx + ed.cur_line]
@@ -791,35 +813,54 @@ editor_ui_handle_event:
     mov dword [r15 + ctx.status_msg_len], ed_str_copied_trunc_len
     mov dword [r15 + ctx.status_kind], ST_WARN
 .kc_ret:
-    add rsp, 8
+    pop r14
+    pop r13
     pop r12
+    pop rbp
     pop rbx
     ret
 .k_cut:
     push rbx
+    push rbp
+    push r12
+    push r13
+    sub rsp, 8
     mov rbx, [r15 + ctx.edit_ptr]
     call editor_ui_get_sel_range
     test eax, eax
     jz .kx_line
     mov rax, rdx
     sub rax, rcx
-    cmp rax, ED_TMP_CAP
+    cmp rax, ED_CLIP_CAP
     ja .kx_too_big
-    push rcx
-    push rdx
-    sub rdx, rcx
-    cmp rdx, ED_TMP_CAP
-    jbe .kx_len
-    mov rdx, ED_TMP_CAP
-.kx_len:
+    cmp rax, ED_TMP_CAP
+    ja .kx_big
+    mov rdx, rax
     mov rdi, rcx
     mov rsi, [rbx + ed.tmp_buf]
     call editor_read_range
     mov rdi, [rbx + ed.tmp_buf]
     mov rsi, rax
     call sys_clipboard_set_u8
-    pop rdx
-    pop rcx
+    jmp .kx_del
+.kx_big:
+    mov r12, rcx
+    mov r13, rax
+    mov rdi, r13
+    call sys_alloc
+    test rax, rax
+    jz .kx_too_big
+    mov rbp, rax
+    mov rdi, r12
+    mov rsi, rbp
+    mov rdx, r13
+    call editor_read_range
+    mov rdi, rbp
+    mov rsi, rax
+    call sys_clipboard_set_u8
+    mov rdi, rbp
+    call sys_free
+.kx_del:
     call editor_ui_delete_sel
     cmp eax, 2
     je .kx_keep_msg
@@ -834,6 +875,10 @@ editor_ui_handle_event:
     cmp eax, 1
     je .kx_keep_msg
 .kx_done:
+    add rsp, 8
+    pop r13
+    pop r12
+    pop rbp
     pop rbx
     lea rax, [ed_str_cut]
     mov [r15 + ctx.status_msg], rax
@@ -842,6 +887,10 @@ editor_ui_handle_event:
     call editor_ui_sync_want_col
     jmp editor_ui_clamp_view
 .kx_too_big:
+    add rsp, 8
+    pop r13
+    pop r12
+    pop rbp
     pop rbx
     lea rax, [ed_str_cut_big]
     mov [r15 + ctx.status_msg], rax
@@ -849,32 +898,38 @@ editor_ui_handle_event:
     mov dword [r15 + ctx.status_kind], ST_WARN
     ret
 .kx_keep_msg:
+    add rsp, 8
+    pop r13
+    pop r12
+    pop rbp
     pop rbx
     call editor_ui_sync_want_col
     jmp editor_ui_clamp_view
 .k_paste:
     push rbx
     push r12
+    push r13
     mov rbx, [r15 + ctx.edit_ptr]
-    mov edi, ED_TMP_CAP
+    mov edi, ED_CLIP_CAP
     call sys_alloc
     test rax, rax
     jz .kp_done
     mov r12, rax
     mov rdi, r12
-    mov esi, ED_TMP_CAP
+    mov esi, ED_CLIP_CAP
     call sys_clipboard_get_u8
     test rax, rax
     jz .kp_free
-    push rax
+    mov r13, rax
     call editor_ui_delete_sel
-    pop rsi
     mov rdi, r12
+    mov rsi, r13
     call editor_insert_bytes
     mov rdi, r12
     call sys_free
     mov qword [r15 + ctx.status_msg], 0
     mov dword [r15 + ctx.status_msg_len], 0
+    pop r13
     pop r12
     pop rbx
     call editor_ui_sync_want_col
@@ -883,6 +938,7 @@ editor_ui_handle_event:
     mov rdi, r12
     call sys_free
 .kp_done:
+    pop r13
     pop r12
     pop rbx
     ret
@@ -1419,12 +1475,30 @@ editor_ui_handle_event:
     mov dword [r8 + ed.sel_active], 1
     cmp ecx, 3
     jge .mt_y0
+    cmp qword [r8 + ed.top_line], 0
+    je .mt_up_c
+    dec qword [r8 + ed.top_line]
+.mt_up_c:
     mov ecx, 3
 .mt_y0:
     mov edx, [r15 + ctx.rows]
     sub edx, 3
     cmp ecx, edx
     jle .mt_y1
+    mov r9d, [r15 + ctx.rows]
+    sub r9d, 5
+    cmp r9d, 1
+    jge .mt_vh
+    mov r9d, 1
+.mt_vh:
+    mov r10, [r8 + ed.doc_lines]
+    cmp r10, r9
+    jbe .mt_dn_c
+    sub r10, r9
+    cmp [r8 + ed.top_line], r10
+    jae .mt_dn_c
+    inc qword [r8 + ed.top_line]
+.mt_dn_c:
     mov ecx, edx
 .mt_y1:
     jmp .txt_apply
@@ -1580,13 +1654,8 @@ editor_ui_handle_event:
     mov rsi, [rbx + ed.doc_lines]
     call ui_calc_sb_drag
     mov [rbx + ed.top_line], rax
-    mov [rbx + ed.cur_line], rdx
-    mov dword [rbx + ed.sel_active], 0
-    mov qword [rbx + ed.cur_byte], 0
-    mov dword [rbx + ed.want_col], 0
-    mov dword [rbx + ed.horiz_off], 0
     pop rbx
-    jmp editor_ui_clamp_view
+    ret
 
 .mw_up:
     test dword [rdi + ev.mods], MOD_CTRL
@@ -1597,7 +1666,7 @@ editor_ui_handle_event:
     cmp qword [rcx + ed.top_line], 3
     jb .mwu_z
     sub qword [rcx + ed.top_line], 3
-    ret
+    jmp .mw_drag_sync
 .mw_left:
     cmp dword [rcx + ed.horiz_off], 4
     jb .mwl_z
@@ -1608,7 +1677,7 @@ editor_ui_handle_event:
     ret
 .mwu_z:
     mov qword [rcx + ed.top_line], 0
-    ret
+    jmp .mw_drag_sync
 
 .mw_dn:
     test dword [rdi + ev.mods], MOD_CTRL
@@ -1628,9 +1697,25 @@ editor_ui_handle_event:
     sub rdx, rax
     add qword [rcx + ed.top_line], 3
     cmp [rcx + ed.top_line], rdx
-    jbe .done
+    jbe .mw_drag_sync
     mov [rcx + ed.top_line], rdx
-    ret
+.mw_drag_sync:
+    cmp dword [rcx + ed.text_dragging], 0
+    je .done
+    mov dword [rcx + ed.sel_active], 1
+    mov eax, [r15 + ctx.mouse_x]
+    mov ecx, [r15 + ctx.mouse_y]
+    cmp ecx, 3
+    jge .mwds_y0
+    mov ecx, 3
+.mwds_y0:
+    mov edx, [r15 + ctx.rows]
+    sub edx, 3
+    cmp ecx, edx
+    jle .mwds_y1
+    mov ecx, edx
+.mwds_y1:
+    jmp .txt_apply
 .mw_right:
     add dword [rcx + ed.horiz_off], 4
     ret
@@ -2407,7 +2492,7 @@ ed_str_copied         db 'copied'
 ed_str_copied_len     = $ - ed_str_copied
 ed_str_cut            db 'cut'
 ed_str_cut_len        = $ - ed_str_cut
-ed_str_copied_trunc   db 'copied (64K max)'
+ed_str_copied_trunc   db 'copied (16M max)'
 ed_str_copied_trunc_len = $ - ed_str_copied_trunc
 ed_str_cut_big        db 'too big to cut'
 ed_str_cut_big_len    = $ - ed_str_cut_big
