@@ -2,6 +2,8 @@
 
 # logray
 
+<img width="800" height="400" alt="logray_demo" src="https://github.com/user-attachments/assets/73456bfe-9006-4d47-b5c4-500bcabf8949" />
+
 Консольный просмотрщик логов со встроенным редактором на x86-64 Flat Assembler (FASM).
 Файлы открываются только для чтения, пока не включён режим редактирования и изменения не сохранены.
 Один `.exe` +-77 КБ на Windows (`KERNEL32.DLL` + `USER32.DLL`) и один статический ELF64-бинарник +-75 КБ на Linux (без libc).
