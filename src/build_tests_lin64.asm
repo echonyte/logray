@@ -1322,42 +1322,6 @@ start:
     jne .fail
     mov dword [r15 + ctx.input_mode], INPUT_NONE
 
-    mov dword [r15 + ctx.has_file], 0
-    mov dword [r15 + ctx.quit], 0
-    mov dword [ev_buf + ev.type], UI_EVENT_CHAR
-    mov dword [ev_buf + ev.mods], 0
-    mov dword [ev_buf + ev.extra], 0
-    mov dword [ev_buf + ev.phys], 0
-    mov dword [ev_buf + ev.code], 0x0439
-    lea rdi, [ev_buf]
-    call ui_handle_event
-    cmp dword [r15 + ctx.quit], 1
-    jne .fail
-
-    mov dword [r15 + ctx.quit], 0
-    mov dword [ev_buf + ev.phys], 'o'
-    lea rdi, [ev_buf]
-    call ui_handle_event
-    cmp dword [r15 + ctx.input_mode], INPUT_OPEN
-    jne .fail
-    mov dword [ev_buf + ev.phys], 0
-    mov dword [r15 + ctx.input_mode], INPUT_NONE
-
-    mov dword [r15 + ctx.alert_mode], 0
-    mov dword [ev_buf + ev.type], UI_EVENT_CHAR
-    mov dword [ev_buf + ev.code], 'b'
-    mov dword [ev_buf + ev.phys], 0
-    mov dword [ev_buf + ev.mods], 0
-    mov dword [ev_buf + ev.extra], 0
-    lea rdi, [ev_buf]
-    call ui_handle_event
-    cmp dword [r15 + ctx.alert_mode], 1
-    jne .fail
-    lea rdi, [ev_buf]
-    call ui_handle_event
-    cmp dword [r15 + ctx.alert_mode], 0
-    jne .fail
-
     mov dword [r15 + ctx.horiz_off], 0
     mov dword [ev_buf + ev.type], UI_EVENT_CHAR
     mov dword [ev_buf + ev.code], 'l'
@@ -1433,6 +1397,42 @@ start:
     lea rdi, [t_insp_test_name]
     mov esi, t_insp_test_name_len
     call sys_unlink_u8
+
+    mov dword [r15 + ctx.has_file], 0
+    mov dword [r15 + ctx.quit], 0
+    mov dword [ev_buf + ev.type], UI_EVENT_CHAR
+    mov dword [ev_buf + ev.mods], 0
+    mov dword [ev_buf + ev.extra], 0
+    mov dword [ev_buf + ev.phys], 0
+    mov dword [ev_buf + ev.code], 0x0439
+    lea rdi, [ev_buf]
+    call ui_handle_event
+    cmp dword [r15 + ctx.quit], 1
+    jne .fail
+
+    mov dword [r15 + ctx.quit], 0
+    mov dword [ev_buf + ev.phys], 'o'
+    lea rdi, [ev_buf]
+    call ui_handle_event
+    cmp dword [r15 + ctx.input_mode], INPUT_OPEN
+    jne .fail
+    mov dword [ev_buf + ev.phys], 0
+    mov dword [r15 + ctx.input_mode], INPUT_NONE
+
+    mov dword [r15 + ctx.alert_mode], 0
+    mov dword [ev_buf + ev.type], UI_EVENT_CHAR
+    mov dword [ev_buf + ev.code], 'b'
+    mov dword [ev_buf + ev.phys], 0
+    mov dword [ev_buf + ev.mods], 0
+    mov dword [ev_buf + ev.extra], 0
+    lea rdi, [ev_buf]
+    call ui_handle_event
+    cmp dword [r15 + ctx.alert_mode], 1
+    jne .fail
+    lea rdi, [ev_buf]
+    call ui_handle_event
+    cmp dword [r15 + ctx.alert_mode], 0
+    jne .fail
 
     call render_free
     lea rdi, [msg_pass]

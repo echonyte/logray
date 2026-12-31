@@ -69,4 +69,4 @@ On Linux: `make lin64`, `make tests`, `make deb` (or `python3 scripts/build_deb.
 
 ## License
 
-Free for personal and commercial use (unmodified official version only). Package managers distributing unmodified official releases and pull requests are allowed; no independent forks, modified builds, or rebranding. See [LICENSE.txt](LICENSE.txt).
+Free for personal and commercial use (unmodified official version only). Package managers distributing unmodified official releases and pull requests are allowed; no third-party redistribution, independent forks, modified builds, or rebranding. See [LICENSE.txt](LICENSE.txt).
