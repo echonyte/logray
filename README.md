@@ -2,6 +2,8 @@ English | [Русский](README.ru.md)
 
 # logray
 
+<img width="800" height="400" alt="logray_demo" src="https://github.com/user-attachments/assets/73456bfe-9006-4d47-b5c4-500bcabf8949" />
+
 Console log viewer with a built-in editor, written in x86-64 Flat Assembler (FASM).
 Files open read-only until you enter edit mode and save.
 One 77 KB `.exe` on Windows (`KERNEL32.DLL` + `USER32.DLL`) and one 75 KB static ELF64 binary on Linux (no libc).
