@@ -40,10 +40,20 @@ MAN_PAGE = (
 ).encode("utf-8")
 
 
-def make_tar_gz(entries):
+def make_tar_gz(entries, dirs=()):
     buf = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=0) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tf:
+            for d in dirs:
+                ti = tarfile.TarInfo(name=d)
+                ti.type = tarfile.DIRTYPE
+                ti.mode = 0o755
+                ti.uid = 0
+                ti.gid = 0
+                ti.uname = "root"
+                ti.gname = "root"
+                ti.mtime = BUILD_EPOCH
+                tf.addfile(ti)
             for name, data, mode in entries:
                 ti = tarfile.TarInfo(name=name)
                 ti.size = len(data)
@@ -92,12 +102,27 @@ def main():
     ).encode("utf-8")
 
     debian_binary = b"2.0\n"
-    control_tgz = make_tar_gz([("./control", control, 0o644)])
-    data_tgz = make_tar_gz([
-        ("./usr/bin/logray", logray_bin, 0o755),
-        ("./usr/share/doc/logray/copyright", lic_data, 0o644),
-        ("./usr/share/man/man1/logray.1.gz", man_gz, 0o644),
-    ])
+    control_tgz = make_tar_gz(
+        [("./control", control, 0o644)],
+        dirs=("./",),
+    )
+    data_tgz = make_tar_gz(
+        [
+            ("./usr/bin/logray", logray_bin, 0o755),
+            ("./usr/share/doc/logray/copyright", lic_data, 0o644),
+            ("./usr/share/man/man1/logray.1.gz", man_gz, 0o644),
+        ],
+        dirs=(
+            "./",
+            "./usr/",
+            "./usr/bin/",
+            "./usr/share/",
+            "./usr/share/doc/",
+            "./usr/share/doc/logray/",
+            "./usr/share/man/",
+            "./usr/share/man/man1/",
+        ),
+    )
 
     ar_data = (
         b"!<arch>\n"
