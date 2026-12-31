@@ -2674,6 +2674,10 @@ editor_save_to_path_u8:
     je .fail_close
 .ef_close:
     mov rdi, rbp
+    call sys_sync_handle
+    cmp rax, -1
+    je .fail_close
+    mov rdi, rbp
     call sys_close
     mov rax, [rbx + ed.doc_bytes]
     cmp rax, 1048576

@@ -184,6 +184,36 @@ sys_open_create_u8:
     add rsp, 1024 + 8
     ret
 
+sys_open_create_new_u8:
+    sub rsp, 1024 + 8
+    mov rdx, rsp
+    mov ecx, 511
+    call sys_u8_to_w
+    mov rdi, rsp
+    call sys_open_create_new_w
+    add rsp, 1024 + 8
+    ret
+
+sys_get_pid:
+    win_enter 0
+    call [imp_GetCurrentProcessId]
+    win_leave
+    ret
+
+sys_sync_handle:
+    win_enter 0
+    mov rcx, rdi
+    call [imp_FlushFileBuffers]
+    test eax, eax
+    jz .fail
+    xor eax, eax
+    win_leave
+    ret
+.fail:
+    mov rax, -1
+    win_leave
+    ret
+
 sys_prepare_save_target_u8:
     test rsi, rsi
     jz .fail
@@ -204,42 +234,81 @@ sys_prepare_save_target_u8:
 
 sys_open_save_tmp_u8:
     push rbx
+    push rbp
     push r12
     push r13
+    push r14
     mov r12, rdi
     mov r13, rsi
     mov rbx, rdx
-    lea rax, [r13 + 11]
-    cmp rax, rcx
+    mov rbp, rcx
+    lea rax, [r13 + 20]
+    cmp rax, rbp
     jae .fail
+    mov r14d, 8
+.retry:
     mov rcx, r13
     mov rsi, r12
     mov rdi, rbx
     rep movsb
-    lea rsi, [win_save_ext]
-    mov ecx, 11
+    lea rsi, [win_save_pfx]
+    mov ecx, 8
+    rep movsb
+    push rdi
+    call sys_get_pid
+    push rax
+    call sys_qpc
+    pop rdx
+    xor eax, edx
+    xor eax, r14d
+    pop rdi
+    mov ecx, 8
+.hex:
+    rol eax, 4
+    mov edx, eax
+    and edx, 0x0F
+    cmp edx, 10
+    jb .hd
+    add edx, 'a' - 10
+    jmp .hs
+.hd:
+    add edx, '0'
+.hs:
+    mov [rdi], dl
+    inc rdi
+    dec rcx
+    jnz .hex
+    lea rsi, [win_save_sfx]
+    mov ecx, 4
     rep movsb
     mov byte [rdi], 0
-    lea rsi, [r13 + 11]
-    push rsi
+    lea rsi, [r13 + 20]
     mov rdi, rbx
-    call sys_open_create_u8
-    pop rdx
+    call sys_open_create_new_u8
     cmp rax, INVALID_HANDLE_VALUE
-    je .fail
-    pop r13
-    pop r12
-    pop rbx
-    ret
+    jne .ok
+    dec r14d
+    jnz .retry
 .fail:
     mov rax, INVALID_HANDLE_VALUE
     xor edx, edx
+    pop r14
     pop r13
     pop r12
+    pop rbp
+    pop rbx
+    ret
+.ok:
+    lea rdx, [r13 + 20]
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
     pop rbx
     ret
 
-win_save_ext db '.logray.tmp'
+win_save_pfx db '.logray.'
+win_save_sfx db '.tmp'
 
 config_build_path_w:
     push rbx
@@ -566,6 +635,19 @@ sys_open_create_w:
     mov r8d, FILE_SHARE_READ
     xor r9d, r9d
     mov qword [rsp + 32], CREATE_ALWAYS
+    mov qword [rsp + 40], FILE_ATTRIBUTE_NORMAL
+    mov qword [rsp + 48], 0
+    call [imp_CreateFileW]
+    win_leave
+    ret
+
+sys_open_create_new_w:
+    win_enter 32
+    mov rcx, rdi
+    mov edx, GENERIC_WRITE
+    mov r8d, FILE_SHARE_READ
+    xor r9d, r9d
+    mov qword [rsp + 32], CREATE_NEW
     mov qword [rsp + 40], FILE_ATTRIBUTE_NORMAL
     mov qword [rsp + 48], 0
     call [imp_CreateFileW]

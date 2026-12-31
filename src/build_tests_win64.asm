@@ -2296,6 +2296,89 @@ start:
     mov esi, t_sample_name_len
     call sys_unlink_u8
 
+    ; 64KB chunk-boundary word-split flag test ("error" at 65533, "warning" at 131068)
+    mov rdi, 132000
+    call sys_alloc
+    test rax, rax
+    jz .fail_srch
+    mov r12, rax
+    xor ecx, ecx
+.sm_fill:
+    cmp ecx, 131997
+    jae .sm_patch
+    mov byte [r12 + rcx], 'o'
+    mov byte [r12 + rcx + 1], 'k'
+    mov byte [r12 + rcx + 2], 10
+    add ecx, 3
+    jmp .sm_fill
+.sm_patch:
+    mov byte [r12 + 65532], 10
+    mov byte [r12 + 65533], 'e'
+    mov byte [r12 + 65534], 'r'
+    mov byte [r12 + 65535], 'r'
+    mov byte [r12 + 65536], 'o'
+    mov byte [r12 + 65537], 'r'
+    mov byte [r12 + 65538], 10
+    mov byte [r12 + 131067], 10
+    mov byte [r12 + 131068], 'w'
+    mov byte [r12 + 131069], 'a'
+    mov byte [r12 + 131070], 'r'
+    mov byte [r12 + 131071], 'n'
+    mov byte [r12 + 131072], 'i'
+    mov byte [r12 + 131073], 'n'
+    mov byte [r12 + 131074], 'g'
+    mov byte [r12 + 131075], 10
+
+    lea rdi, [t_seam_name]
+    mov esi, t_seam_name_len
+    call sys_open_create_u8
+    cmp rax, INVALID_HANDLE_VALUE
+    je .fail_srch
+    mov rbx, rax
+    mov rdi, rbx
+    mov rsi, r12
+    mov edx, 131100
+    call sys_write_handle
+    mov rdi, rbx
+    call sys_close
+    mov rdi, r12
+    call sys_free
+
+    lea rdi, [t_seam_name]
+    mov esi, t_seam_name_len
+    call file_set_path_from_u8
+    test eax, eax
+    jz .fail_srch
+    call file_open_current
+    test eax, eax
+    jnz .fail_srch
+.sm_wait:
+    cmp dword [r15 + ctx.index_done], 0
+    jne .sm_ready
+    mov edi, 5
+    call sys_sleep_ms
+    jmp .sm_wait
+.sm_ready:
+    mov rax, qword [r15 + ctx.flag_arr + va.base]
+    test rax, rax
+    jz .fail_srch
+    test byte [rax + 0], 0x0F
+    jz .fail_srch
+    test byte [rax + 1], 0xF0
+    jz .fail_srch
+    mov qword [r15 + ctx.cur_line], 0
+    call filter_jump_next_error
+    cmp qword [r15 + ctx.cur_line], 1000
+    jbe .fail_srch
+    mov qword [r15 + ctx.cur_line], 0
+    call filter_jump_next_warn
+    cmp qword [r15 + ctx.cur_line], 2000
+    jbe .fail_srch
+    call file_close_current
+    lea rdi, [t_seam_name]
+    mov esi, t_seam_name_len
+    call sys_unlink_u8
+
     call render_free
     lea rdi, [msg_pass]
     mov esi, msg_pass_len
@@ -2517,6 +2600,8 @@ t_simd_sym_h_len = $ - t_simd_sym_h
 t_simd_sym_n db '{{'
 t_sample_name db 'sample.log'
 t_sample_name_len = $ - t_sample_name
+t_seam_name   db 'test_seam_64k.log'
+t_seam_name_len = $ - t_seam_name
 t_sample_line db '2026-01-01T00:00:00Z ERROR svc=auth msg="login failed"', 10
 t_sample_line_len = $ - t_sample_line
 t_emoji_path db 'build\Reserve Station - ',0xD0,0xB0,0xD0,0xB4,0xD0,0xBC,0xD0,0xB8,0xD0,0xBD,'-',0xD0,0xB7,0xD0,0xBE,0xD0,0xBD,0xD0,0xB0,' - ',0xF0,0x9F,0x92,0xAC,0xE2,0x94,0x82,0xD0,0xB1,0xD0,0xB5,0xD1,0x81,0xD0,0xB5,0xD0,0xB4,0xD0,0xBA,0xD0,0xB0,' [1291325264751628392].txt'

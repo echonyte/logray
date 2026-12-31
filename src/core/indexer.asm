@@ -173,10 +173,11 @@ indexer_run:
     push r12
     push r13
     push r14
-    sub rsp, 112
+    sub rsp, 144
 
     call sys_qpc
     mov [rsp + 104], rax
+    mov dword [rsp + 128], 0
 
     lea rdi, [r15 + ctx.cp_arr]
     mov rsi, sizeof.Checkpoint
@@ -358,6 +359,90 @@ indexer_run:
     call idx_scan_flags
     mov rcx, qword [r15 + ctx.flag_arr + va.base]
     mov [rcx + rbp], al
+
+    test rbp, rbp
+    jz .save_tail
+    cmp dword [rsp + 128], 0
+    je .save_tail
+    test r12, r12
+    jz .save_tail
+    mov r8d, [rsp + 128]
+    movzx eax, byte [rsp + 112 + r8 - 1]
+    call query_is_word_ch
+    test eax, eax
+    jz .save_tail
+    mov r9, [rsp + 96]
+    movzx eax, byte [r9]
+    call query_is_word_ch
+    test eax, eax
+    jz .save_tail
+    xor r10d, r10d
+.sw_l:
+    mov r8d, [rsp + 128]
+    cmp r10d, r8d
+    jae .sw_l_done
+    mov eax, r8d
+    dec eax
+    sub eax, r10d
+    movzx eax, byte [rsp + 112 + rax]
+    call query_is_word_ch
+    test eax, eax
+    jz .sw_l_done
+    inc r10d
+    cmp r10d, 7
+    jae .save_tail
+    jmp .sw_l
+.sw_l_done:
+    xor r11d, r11d
+.sw_r:
+    cmp r11, r12
+    jae .sw_r_done
+    cmp r11d, 8
+    jae .sw_r_done
+    mov r9, [rsp + 96]
+    movzx eax, byte [r9 + r11]
+    call query_is_word_ch
+    test eax, eax
+    jz .sw_r_done
+    inc r11d
+    jmp .sw_r
+.sw_r_done:
+    lea eax, [r10d + r11d]
+    cmp eax, 4
+    jb .save_tail
+    cmp eax, 7
+    ja .save_tail
+    mov r8d, [rsp + 128]
+    sub r8d, r10d
+    lea rsi, [rsp + 112 + r8]
+    lea rdi, [rsp + 120]
+    mov ecx, r10d
+    rep movsb
+    mov rsi, [rsp + 96]
+    mov ecx, r11d
+    rep movsb
+    lea rdi, [rsp + 120]
+    lea esi, [r10d + r11d]
+    call idx_scan_flags_scalar
+    test al, al
+    jz .save_tail
+    mov rcx, qword [r15 + ctx.flag_arr + va.base]
+    or byte [rcx + rbp - 1], al
+
+.save_tail:
+    mov rax, r12
+    cmp rax, 8
+    jbe .st_len_ok
+    mov eax, 8
+.st_len_ok:
+    mov [rsp + 128], eax
+    mov rsi, [rsp + 96]
+    add rsi, r12
+    sub rsi, rax
+    lea rdi, [rsp + 112]
+    mov ecx, eax
+    rep movsb
+
     inc rbp
     mov [rsp + 24], rbp
     mov [r15 + ctx.chunk_count], rbp
@@ -442,7 +527,7 @@ indexer_run:
     jz .ret
     call sys_set_event
 .ret:
-    add rsp, 112
+    add rsp, 144
     pop r14
     pop r13
     pop r12

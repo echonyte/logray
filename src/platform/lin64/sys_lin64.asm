@@ -19,6 +19,7 @@ SYS_clone         = 56
 SYS_exit          = 60
 SYS_getcwd        = 79
 SYS_rename        = 82
+SYS_fsync         = 74
 SYS_mkdir         = 83
 SYS_unlink        = 87
 SYS_readlink      = 89
@@ -698,6 +699,20 @@ sys_wait_handle:
     ret
 
 sys_cancel_thread_io:
+    ret
+
+sys_sync_handle:
+.retry:
+    mov eax, SYS_fsync
+    syscall
+    cmp rax, EINTR
+    je .retry
+    test rax, rax
+    js .fail
+    xor eax, eax
+    ret
+.fail:
+    mov rax, -1
     ret
 
 sys_exit:

@@ -51,6 +51,7 @@ kernel32_table:
     imp_QueryPerformanceFrequency  dq RVA _QueryPerformanceFrequency
     imp_GetCurrentProcessId        dq RVA _GetCurrentProcessId
     imp_CancelSynchronousIo        dq RVA _CancelSynchronousIo
+    imp_FlushFileBuffers           dq RVA _FlushFileBuffers
     dq 0
 
 user32_table:
@@ -206,6 +207,9 @@ _GetCurrentProcessId        dw 0
 align 2
 _CancelSynchronousIo        dw 0
                             db 'CancelSynchronousIo', 0
+align 2
+_FlushFileBuffers           dw 0
+                            db 'FlushFileBuffers', 0
 align 2
 _GetWindowLongW             dw 0
                             db 'GetWindowLongW', 0
