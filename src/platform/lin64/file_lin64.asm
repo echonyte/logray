@@ -1,21 +1,37 @@
 file_parse_cmdline:
-    cmp qword [lin_argc], 2
-    jb .none
-    mov rax, [lin_argv]
-    mov rdi, [rax + 8]
+    push rbx
+    push r12
+    push r13
+    call cli_parse_reset
+    mov r12, [lin_argc]
+    cmp r12, 2
+    jb .done
+    mov rbx, [lin_argv]
+    mov r13d, 1
+.arg:
+    cmp r13, r12
+    jae .done
+    mov rdi, [rbx + r13 * 8]
     test rdi, rdi
-    jz .none
-    xor ecx, ecx
+    jz .next
+    xor esi, esi
 .len:
-    cmp byte [rdi + rcx], 0
-    je .have
-    inc rcx
+    cmp byte [rdi + rsi], 0
+    je .parse
+    inc esi
     jmp .len
-.have:
-    mov rsi, rcx
-    jmp file_set_path_from_u8
-.none:
+.parse:
+    call cli_parse_arg
+.next:
+    inc r13d
+    jmp .arg
+.done:
     xor eax, eax
+    cmp dword [r15 + ctx.file_path_u8_len], 0
+    setne al
+    pop r13
+    pop r12
+    pop rbx
     ret
 
 file_set_path_from_u8:
@@ -313,6 +329,9 @@ file_tab_complete:
     xor edx, edx
     mov eax, SYS_open
     syscall
+    cmp rax, -4096
+    ja .done
+    call lin_ensure_nonzero_fd
     cmp rax, -4096
     ja .done
     mov rbx, rax

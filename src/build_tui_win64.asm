@@ -16,6 +16,7 @@ include 'parsers/json_lite.asm'
 include 'parsers/logfmt.asm'
 include 'parsers/format_detect.asm'
 include 'parsers/ansi.asm'
+include 'parsers/syntax.asm'
 include 'core/query.asm'
 include 'core/filter.asm'
 include 'core/indexer.asm'
@@ -68,8 +69,6 @@ start:
 
     call file_parse_cmdline
     mov r14d, eax
-    test r14d, r14d
-    jz .no_cli_flg
     call cli_check_flags
     test eax, eax
     jz .no_cli_flg
@@ -128,6 +127,7 @@ start:
     mov dword [r15 + ctx.status_kind], ST_ERR
     jmp .loop
 .rec_start:
+    call cli_apply_options
     mov rdi, [r15 + ctx.file_path_u8]
     mov esi, [r15 + ctx.file_path_u8_len]
     call config_record_recent
@@ -137,8 +137,12 @@ start:
     cmp eax, FILE_TYPE_PIPE
     jne .loop
     call pipe_spool_start
+    test eax, eax
+    jnz .loop
+    call cli_apply_options
 
 .loop:
+    call cli_apply_pending_tail
     call filter_apply_pending_jump
     call ui_draw
     call render_frame

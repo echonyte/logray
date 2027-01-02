@@ -1,4 +1,6 @@
 SRCH_READ_PAD = 4096
+SRCH_LONG_INIT_CAP = 262144
+SRCH_LONG_LINE_MAX = 16777216
 MATCH_PREFIX_RESERVE = 268435456
 
 filter_quiesce:
@@ -27,6 +29,7 @@ filter_quiesce:
 filter_trigger:
     call filter_quiesce
     call query_parse
+    mfence
     mov qword [r15 + ctx.srch_incr_from], 0
     mov qword [r15 + ctx.search_state], 0
     mov qword [r15 + ctx.total_matches], 0
@@ -41,6 +44,7 @@ filter_trigger:
     test rdi, rdi
     jz .done
     call sys_set_event
+    call filter_wait_short
 .done:
     ret
 
@@ -54,7 +58,151 @@ filter_trigger_incr:
     test rdi, rdi
     jz .ti_done
     call sys_set_event
+    call filter_wait_short
 .ti_done:
+    pop rbx
+    ret
+
+filter_wait_short:
+    cmp qword [r15 + ctx.srch_thread], 0
+    je .done
+    mov ecx, [r15 + ctx.srch_req]
+    mov edx, 2000
+.spin:
+    cmp [r15 + ctx.ack_srch], ecx
+    je .done
+    pause
+    dec edx
+    jnz .spin
+    mov edx, 12
+.slp:
+    cmp [r15 + ctx.ack_srch], ecx
+    je .done
+    push rcx
+    push rdx
+    mov edi, 1
+    call sys_sleep_ms
+    pop rdx
+    pop rcx
+    dec edx
+    jnz .slp
+.done:
+    ret
+
+filter_match_long_line:
+    xor edx, edx
+filter_match_long_line_cached:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    sub rsp, 32
+    mov [rsp + 0], rdi
+    mov [rsp + 8], rsi
+    mov [rsp + 24], rdx
+    test rdx, rdx
+    jz .lm_alloc
+    mov rax, [rdx]
+    test rax, rax
+    jz .lm_alloc
+    mov rbx, rax
+    mov r13, [rdx + 8]
+    xor r12d, r12d
+    jmp .lm_loop
+.lm_alloc:
+    mov r13, SRCH_LONG_INIT_CAP
+    mov rdi, r13
+    call sys_alloc
+    test rax, rax
+    jz .lm_ret0
+    mov rbx, rax
+    mov rdx, [rsp + 24]
+    test rdx, rdx
+    jz .lm_init_len
+    mov [rdx], rbx
+    mov [rdx + 8], r13
+.lm_init_len:
+    xor r12d, r12d
+.lm_loop:
+    cmp r12, r13
+    jb .lm_read
+    cmp r13, SRCH_LONG_LINE_MAX
+    jae .lm_match
+    mov r14, r13
+    shl r14, 1
+    cmp r14, SRCH_LONG_LINE_MAX
+    jbe .lm_cap_ok
+    mov r14, SRCH_LONG_LINE_MAX
+.lm_cap_ok:
+    mov rdi, r14
+    call sys_alloc
+    test rax, rax
+    jz .lm_match
+    mov rbp, rax
+    mov rdi, rbp
+    mov rsi, rbx
+    mov rcx, r12
+    rep movsb
+    mov rdi, rbx
+    call sys_free
+    mov rbx, rbp
+    mov r13, r14
+    mov rdx, [rsp + 24]
+    test rdx, rdx
+    jz .lm_read
+    mov [rdx], rbx
+    mov [rdx + 8], r13
+.lm_read:
+    mov rdi, [rsp + 0]
+    lea rsi, [rbx + r12]
+    mov rdx, r13
+    sub rdx, r12
+    mov rcx, [rsp + 8]
+    add rcx, r12
+    call sys_pread
+    cmp rax, 0
+    jle .lm_match
+    xor ecx, ecx
+    lea rdx, [rbx + r12]
+.lm_scan:
+    cmp rcx, rax
+    jae .lm_more
+    cmp byte [rdx + rcx], 10
+    je .lm_eol
+    inc rcx
+    jmp .lm_scan
+.lm_more:
+    add r12, rax
+    jmp .lm_loop
+.lm_eol:
+    add r12, rcx
+.lm_match:
+    test r12, r12
+    jz .lm_nocr
+    cmp byte [rbx + r12 - 1], 13
+    jne .lm_nocr
+    dec r12
+.lm_nocr:
+    mov rdi, rbx
+    mov rsi, r12
+    call query_match_line
+    mov [rsp + 16], eax
+    cmp qword [rsp + 24], 0
+    jne .lm_no_free
+    mov rdi, rbx
+    call sys_free
+.lm_no_free:
+    mov eax, [rsp + 16]
+    jmp .lm_done
+.lm_ret0:
+    xor eax, eax
+.lm_done:
+    add rsp, 32
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
     pop rbx
     ret
 
@@ -64,7 +212,9 @@ filter_run_sync:
     push r12
     push r13
     push r14
-    sub rsp, 128
+    sub rsp, 160
+    mov qword [rsp + 144], 0
+    mov qword [rsp + 152], 0
 
     cmp dword [r15 + ctx.has_file], 0
     je .done
@@ -83,25 +233,26 @@ filter_run_sync:
 
     lea rdi, [r15 + ctx.match_prefix_arr]
     lea rsi, [rbx + 1]
-    shl rsi, 2
+    shl rsi, 3
     call vmem_arr_ensure
     test eax, eax
     jnz .done
 
     mov rax, qword [r15 + ctx.match_prefix_arr + va.base]
-    mov dword [rax], 0
+    mov qword [rax], 0
 
     mov qword [rsp + 120], -1
     cmp qword [r15 + ctx.search_state], 0
     je .no_prev_m
-    mov rax, [r15 + ctx.total_matches]
-    mov [rsp + 120], rax
+    mov rdx, [r15 + ctx.total_matches]
+    mov [rsp + 120], rdx
 .no_prev_m:
     xor r10d, r10d
     xchg r10, [r15 + ctx.srch_incr_from]
     mov qword [rsp + 16], 0
     mov qword [rsp + 24], 0
     mov dword [rsp + 48], 0
+    mov dword [rsp + 136], 0
     test r10, r10
     jz .init_pf
     cmp r10, [r15 + ctx.search_state]
@@ -109,8 +260,10 @@ filter_run_sync:
     cmp r10, rbx
     jae .init_pf
     mov [rsp + 16], r10
-    mov ecx, [rax + r10 * 4]
+    mov rax, qword [r15 + ctx.match_prefix_arr + va.base]
+    mov rcx, [rax + r10 * 8]
     mov [rsp + 24], rcx
+    mov dword [rsp + 136], 1
 
 .init_pf:
     mov qword [rsp + 80], 0
@@ -183,6 +336,7 @@ filter_run_sync:
     shl r13, 16
     add r13, [r15 + ctx.data_start_offset]
     sub r13, r8
+    mov [rsp + 128], r13
     sub rcx, rbx
     shl rcx, 16
     add rcx, SRCH_READ_PAD
@@ -274,6 +428,24 @@ filter_run_sync:
     inc r14
     jmp .find_nl
 .nl_end:
+    cmp r14, r13
+    jne .nl_short
+    mov rax, r13
+    sub rax, [r15 + ctx.srch_read_buf]
+    add rax, [rsp + 128]
+    cmp rax, [r15 + ctx.file_size]
+    jae .nl_short
+    mov rdi, [r15 + ctx.file_handle_srch]
+    mov rsi, r12
+    sub rsi, [r15 + ctx.srch_read_buf]
+    add rsi, [rsp + 128]
+    lea rdx, [rsp + 144]
+    call filter_match_long_line_cached
+    test eax, eax
+    jz .next_line
+    inc qword [rsp + 24]
+    jmp .next_line
+.nl_short:
     mov rsi, r14
     sub rsi, r12
     test rsi, rsi
@@ -314,7 +486,7 @@ filter_run_sync:
     mov r8d, [r15 + ctx.case_sensitive]
     call query_find_span
     cmp rax, -1
-    je .store_chunk
+    je .pf_no_hit
     lea rbp, [r12 + rax]
     mov r14, rbp
 .pf_back:
@@ -335,6 +507,24 @@ filter_run_sync:
     inc r14
     jmp .pf_fwd
 .pf_fwd_done:
+    cmp r14, r13
+    jne .pf_short
+    mov rax, r13
+    sub rax, [r15 + ctx.srch_read_buf]
+    add rax, [rsp + 128]
+    cmp rax, [r15 + ctx.file_size]
+    jae .pf_short
+    mov rdi, [r15 + ctx.file_handle_srch]
+    mov rsi, rbp
+    sub rsi, [r15 + ctx.srch_read_buf]
+    add rsi, [rsp + 128]
+    lea rdx, [rsp + 144]
+    call filter_match_long_line_cached
+    test eax, eax
+    jz .pf_next
+    inc qword [rsp + 24]
+    jmp .pf_next
+.pf_short:
     mov rsi, r14
     sub rsi, rbp
     test rsi, rsi
@@ -363,6 +553,33 @@ filter_run_sync:
     lea r12, [r14 + 1]
     jmp .pf_loop
 
+.pf_no_hit:
+    mov rax, r13
+    sub rax, [r15 + ctx.srch_read_buf]
+    add rax, [rsp + 128]
+    cmp rax, [r15 + ctx.file_size]
+    jae .store_chunk
+    mov rbp, r13
+.pf_nh_back:
+    cmp rbp, r12
+    jbe .pf_nh_done
+    cmp byte [rbp - 1], 10
+    je .pf_nh_done
+    dec rbp
+    jmp .pf_nh_back
+.pf_nh_done:
+    cmp rbp, [rsp + 40]
+    jae .store_chunk
+    mov rdi, [r15 + ctx.file_handle_srch]
+    mov rsi, rbp
+    sub rsi, [r15 + ctx.srch_read_buf]
+    add rsi, [rsp + 128]
+    lea rdx, [rsp + 144]
+    call filter_match_long_line_cached
+    test eax, eax
+    jz .store_chunk
+    inc qword [rsp + 24]
+
 .store_chunk:
     mov eax, [r15 + ctx.search_gen]
     cmp eax, [rsp + 0]
@@ -370,9 +587,14 @@ filter_run_sync:
     mov rbx, [rsp + 16]
     mov rax, qword [r15 + ctx.match_prefix_arr + va.base]
     mov rcx, [rsp + 24]
-    mov [rax + rbx * 4 + 4], ecx
+    mov [rax + rbx * 8 + 8], rcx
     inc rbx
     mov [rsp + 16], rbx
+    cmp dword [rsp + 136], 0
+    je .pub_chunk
+    cmp rbx, [r15 + ctx.search_state]
+    jb .chunk_loop
+.pub_chunk:
     mov [r15 + ctx.search_state], rbx
     mov [r15 + ctx.total_matches], rcx
     test rcx, rcx
@@ -438,7 +660,12 @@ filter_run_sync:
     jz .done
     call sys_set_event
 .done:
-    add rsp, 128
+    mov rdi, [rsp + 144]
+    test rdi, rdi
+    jz .done_nf
+    call sys_free
+.done_nf:
+    add rsp, 160
     pop r14
     pop r13
     pop r12
@@ -585,7 +812,7 @@ filter_find_match_line:
     mov r9, qword [r15 + ctx.match_prefix_arr + va.base]
     test r9, r9
     jz .not_found
-    mov eax, [r9 + r8 * 4]
+    mov rax, [r9 + r8 * 8]
     cmp rdi, rax
     jae .not_found
 
@@ -597,7 +824,7 @@ filter_find_match_line:
     mov rdx, rax
     add rdx, rcx
     shr rdx, 1
-    mov r10d, [r9 + rdx * 4 + 4]
+    mov r10, [r9 + rdx * 8 + 8]
     cmp rdi, r10
     jb .bs_l
     lea rax, [rdx + 1]
@@ -608,7 +835,7 @@ filter_find_match_line:
 .bs_done:
     mov rbx, rax
     mov [rsp + 8], rbx
-    mov edx, [r9 + rbx * 4]
+    mov rdx, [r9 + rbx * 8]
     sub [rsp + 0], rdx
 
     mov rdi, rbx
@@ -624,6 +851,7 @@ filter_find_match_line:
     dec rcx
     inc rdx
 .fm_read:
+    mov [rsp + 24], rcx
     mov rdi, [r15 + ctx.file_handle_ui]
     mov rsi, [r15 + ctx.ui_read_buf]
     call sys_pread
@@ -671,6 +899,25 @@ filter_find_match_line:
     inc r14
     jmp .find_nl
 .nl_end:
+    cmp r14, r13
+    jne .fm_short
+    mov rax, r13
+    sub rax, [r15 + ctx.ui_read_buf]
+    add rax, [rsp + 24]
+    cmp rax, [r15 + ctx.file_size]
+    jae .fm_short
+    mov rdi, [r15 + ctx.file_handle_ui]
+    mov rsi, r12
+    sub rsi, [r15 + ctx.ui_read_buf]
+    add rsi, [rsp + 24]
+    call filter_match_long_line
+    test eax, eax
+    jz .next_line
+    cmp qword [rsp + 0], 0
+    je .found
+    dec qword [rsp + 0]
+    jmp .next_line
+.fm_short:
     mov rsi, r14
     sub rsi, r12
     test rsi, rsi
@@ -798,7 +1045,8 @@ filter_find_nearest_match:
     push r12
     push r13
     push r14
-    sub rsp, 32
+    sub rsp, 48
+    mov [rsp + 32], rcx
     mov r12, rdi
     mov r8, [r15 + ctx.search_state]
     mov r8d, r8d
@@ -824,9 +1072,9 @@ filter_find_nearest_match:
     mov [rsp + 16], r9
 .fn_chunk_loop:
     mov [rsp + 0], rbx
-    mov r10d, [r9 + rbx * 4]
-    mov r11d, [r9 + rbx * 4 + 4]
-    cmp r11d, r10d
+    mov r10, [r9 + rbx * 8]
+    mov r11, [r9 + rbx * 8 + 8]
+    cmp r11, r10
     jbe .fn_after_chunk
 
     mov [rsp + 24], r10
@@ -842,6 +1090,7 @@ filter_find_nearest_match:
     dec rcx
     inc rdx
 .fn_rd:
+    mov [rsp + 32], rcx
     mov rdi, [r15 + ctx.file_handle_ui]
     mov rsi, [r15 + ctx.ui_read_buf]
     call sys_pread
@@ -885,6 +1134,29 @@ filter_find_nearest_match:
     inc rbx
     jmp .fn_nl
 .fn_enl:
+    cmp rbx, r14
+    jne .fn_short
+    mov rax, r14
+    sub rax, [r15 + ctx.ui_read_buf]
+    add rax, [rsp + 32]
+    cmp rax, [r15 + ctx.file_size]
+    jae .fn_short
+    push r10
+    push rbx
+    mov rdi, [r15 + ctx.file_handle_ui]
+    mov rsi, r13
+    sub rsi, [r15 + ctx.ui_read_buf]
+    add rsi, [rsp + 16 + 32]
+    call filter_match_long_line
+    pop rbx
+    pop r10
+    test eax, eax
+    jz .fn_nxt
+    cmp rbp, r12
+    jae .fn_found_here
+    inc qword [rsp + 24]
+    jmp .fn_nxt
+.fn_short:
     mov rsi, rbx
     sub rsi, r13
     test rsi, rsi
@@ -919,8 +1191,8 @@ filter_find_nearest_match:
     mov rbx, [rsp + 0]
     mov r8, [rsp + 8]
     mov r9, [rsp + 16]
-    mov r10d, [r9 + rbx * 4 + 4]
-    cmp r10d, [r9 + r8 * 4]
+    mov r10, [r9 + rbx * 8 + 8]
+    cmp r10, [r9 + r8 * 8]
     jae .fn_wrap0
     inc rbx
     cmp rbx, r8
@@ -930,7 +1202,7 @@ filter_find_nearest_match:
 .fn_wrap0:
     xor eax, eax
 .fn_ret:
-    add rsp, 32
+    add rsp, 48
     pop r14
     pop r13
     pop r12
@@ -938,7 +1210,7 @@ filter_find_nearest_match:
     pop rbx
     ret
 .none_pop:
-    add rsp, 32
+    add rsp, 48
     pop r14
     pop r13
     pop r12

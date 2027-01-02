@@ -16,6 +16,7 @@ include 'parsers/json_lite.asm'
 include 'parsers/logfmt.asm'
 include 'parsers/format_detect.asm'
 include 'parsers/ansi.asm'
+include 'parsers/syntax.asm'
 include 'core/query.asm'
 include 'core/filter.asm'
 include 'core/indexer.asm'
@@ -2379,6 +2380,804 @@ start:
     mov esi, t_seam_name_len
     call sys_unlink_u8
 
+    lea rdi, [t_tseam_name]
+    mov esi, t_tseam_name_len
+    call sys_open_create_u8
+    cmp rax, INVALID_HANDLE_VALUE
+    je .fail_srch
+    mov rbx, rax
+    mov rdi, rbx
+    lea rsi, [t_tseam_p1]
+    mov edx, 9
+    call sys_write_handle
+
+    lea rdi, [t_tseam_name]
+    mov esi, t_tseam_name_len
+    call file_set_path_from_u8
+    test eax, eax
+    jz .fail_srch
+    call file_open_current
+    test eax, eax
+    jnz .fail_srch
+.tsm_wait:
+    cmp dword [r15 + ctx.index_done], 0
+    jne .tsm_ready
+    mov edi, 5
+    call sys_sleep_ms
+    jmp .tsm_wait
+.tsm_ready:
+    mov rax, qword [r15 + ctx.flag_arr + va.base]
+    test rax, rax
+    jz .fail_srch
+    test byte [rax + 0], 0x0F
+    jnz .fail_srch
+    mov rdi, rbx
+    lea rsi, [t_tseam_p2]
+    mov edx, 3
+    call sys_write_handle
+    call indexer_poll_tail
+    mov rax, qword [r15 + ctx.flag_arr + va.base]
+    test byte [rax + 0], 0x0F
+    jz .fail_srch
+    mov qword [r15 + ctx.cur_line], 0
+    call filter_jump_next_error
+    cmp qword [r15 + ctx.cur_line], 2
+    jne .fail_srch
+    mov rdi, rbx
+    call sys_close
+    call file_close_current
+    lea rdi, [t_tseam_name]
+    mov esi, t_tseam_name_len
+    call sys_unlink_u8
+
+    lea rdi, [t_lflt_name]
+    mov esi, t_lflt_name_len
+    call sys_open_create_u8
+    cmp rax, INVALID_HANDLE_VALUE
+    je .fail_srch
+    mov rbx, rax
+    mov rdi, 70006
+    call sys_alloc
+    test rax, rax
+    jz .fail_srch
+    mov r12, rax
+    mov rdi, r12
+    mov al, 'A'
+    mov ecx, 70000
+    rep stosb
+    lea rsi, [t_lflt_tail]
+    mov ecx, 6
+    rep movsb
+    mov rdi, rbx
+    mov rsi, r12
+    mov edx, 70006
+    call sys_write_handle
+    mov rdi, r12
+    call sys_free
+    mov rdi, rbx
+    call sys_close
+
+    lea rdi, [t_lflt_name]
+    mov esi, t_lflt_name_len
+    call file_set_path_from_u8
+    test eax, eax
+    jz .fail_srch
+    call file_open_current
+    test eax, eax
+    jnz .fail_srch
+.lflt_wait:
+    cmp dword [r15 + ctx.index_done], 0
+    jne .lflt_ready
+    mov edi, 5
+    call sys_sleep_ms
+    jmp .lflt_wait
+.lflt_ready:
+    mov rdi, [r15 + ctx.query_buf]
+    lea rsi, [t_lflt_q1]
+    mov ecx, 5
+    rep movsb
+    mov dword [r15 + ctx.query_len], 5
+    call query_parse
+    call filter_run_sync
+    cmp qword [r15 + ctx.total_matches], 1
+    jne .fail_srch
+    xor edi, edi
+    call filter_find_match_line
+    test rax, rax
+    jnz .fail_srch
+    xor edi, edi
+    call filter_find_nearest_match
+    test rax, rax
+    jnz .fail_srch
+
+    mov rdi, [r15 + ctx.query_buf]
+    lea rsi, [t_lflt_q2]
+    mov ecx, 5
+    rep movsb
+    mov dword [r15 + ctx.query_len], 5
+    call query_parse
+    call filter_run_sync
+    cmp qword [r15 + ctx.total_matches], 1
+    jne .fail_srch
+
+    call file_close_current
+    lea rdi, [t_lflt_name]
+    mov esi, t_lflt_name_len
+    call sys_unlink_u8
+
+    lea rdi, [t_led_name]
+    mov esi, t_led_name_len
+    call sys_open_create_u8
+    cmp rax, INVALID_HANDLE_VALUE
+    je .fail_srch
+    mov rbx, rax
+    mov rdi, 9001
+    call sys_alloc
+    test rax, rax
+    jz .fail_srch
+    mov r12, rax
+    mov rdi, r12
+    mov al, 'A'
+    mov ecx, 9000
+    rep stosb
+    mov byte [r12 + 9000], 10
+    mov rdi, rbx
+    mov rsi, r12
+    mov edx, 9001
+    call sys_write_handle
+    mov rdi, r12
+    call sys_free
+    mov rdi, rbx
+    call sys_close
+
+    lea rdi, [t_led_name]
+    mov esi, t_led_name_len
+    call file_set_path_from_u8
+    test eax, eax
+    jz .fail_srch
+    call file_open_current
+    test eax, eax
+    jnz .fail_srch
+.led_wait:
+    cmp dword [r15 + ctx.index_done], 0
+    jne .led_ready
+    mov edi, 5
+    call sys_sleep_ms
+    jmp .led_wait
+.led_ready:
+    call editor_init_from_file
+    test eax, eax
+    jnz .fail_srch
+    xor edi, edi
+    call editor_read_line
+    cmp rdx, 9000
+    jne .fail_srch
+    mov rbx, [r15 + ctx.edit_ptr]
+    cmp qword [rbx + ed.line_cap], 9001
+    jb .fail_srch
+    xor edi, edi
+    call editor_line_span
+    mov qword [rbx + ed.cur_line], 0
+    mov [rbx + ed.cur_byte], rdx
+    lea rdi, [t_led_ch]
+    mov esi, 1
+    call editor_insert_bytes
+    xor edi, edi
+    call editor_read_line
+    cmp rdx, 9001
+    jne .fail_srch
+    cmp byte [rax + 9000], 'X'
+    jne .fail_srch
+    cmp byte [rax + 8191], 'A'
+    jne .fail_srch
+    call editor_backspace
+    xor edi, edi
+    call editor_read_line
+    cmp rdx, 9000
+    jne .fail_srch
+    call editor_free
+    call file_close_current
+    lea rdi, [t_led_name]
+    mov esi, t_led_name_len
+    call sys_unlink_u8
+
+    lea rdi, [t_tflt_name]
+    mov esi, t_tflt_name_len
+    call sys_open_create_u8
+    cmp rax, INVALID_HANDLE_VALUE
+    je .fail_srch
+    mov rbx, rax
+    mov rdi, 131072
+    call sys_alloc
+    test rax, rax
+    jz .fail_srch
+    mov r12, rax
+    mov rdi, r12
+    mov al, 'A'
+    mov ecx, 131072
+    rep stosb
+    mov rdi, rbx
+    mov rsi, r12
+    mov edx, 131072
+    call sys_write_handle
+    mov rdi, r12
+    call sys_free
+
+    lea rdi, [t_tflt_name]
+    mov esi, t_tflt_name_len
+    call file_set_path_from_u8
+    test eax, eax
+    jz .fail_srch
+    call file_open_current
+    test eax, eax
+    jnz .fail_srch
+.tflt_wait:
+    cmp dword [r15 + ctx.index_done], 0
+    jne .tflt_ready
+    mov edi, 5
+    call sys_sleep_ms
+    jmp .tflt_wait
+.tflt_ready:
+    mov rdi, [r15 + ctx.query_buf]
+    mov byte [rdi], 'A'
+    mov dword [r15 + ctx.query_len], 1
+    call query_parse
+    call filter_run_sync
+    cmp qword [r15 + ctx.total_matches], 1
+    jne .fail_srch
+    cmp qword [r15 + ctx.search_state], 2
+    jne .fail_srch
+    mov rdi, rbx
+    lea rsi, [t_tflt_p2]
+    mov edx, 4
+    call sys_write_handle
+    call indexer_poll_tail
+    mov qword [r15 + ctx.srch_incr_from], 2
+    call filter_run_sync
+    cmp qword [r15 + ctx.total_matches], 2
+    jne .fail_srch
+    cmp qword [r15 + ctx.search_state], 3
+    jne .fail_srch
+    mov rdi, rbx
+    call sys_close
+    call file_close_current
+    lea rdi, [t_tflt_name]
+    mov esi, t_tflt_name_len
+    call sys_unlink_u8
+
+    call editor_init_empty
+    test eax, eax
+    jnz .fail_srch
+    mov rdi, 4096
+    call sys_alloc
+    test rax, rax
+    jz .fail_srch
+    mov r12, rax
+    mov rdi, r12
+    mov al, 'Z'
+    mov ecx, 4096
+    rep stosb
+    mov rdi, r12
+    mov esi, 4096
+    call editor_insert_bytes
+    mov rdi, r12
+    call sys_free
+    call editor_undo
+    test eax, eax
+    jnz .fail_srch
+    mov rbx, [r15 + ctx.edit_ptr]
+    mov r12, [rbx + ed.undo_data_len]
+    cmp r12, 4096
+    jne .fail_srch
+    mov r13d, 5
+.undo_cyc:
+    call editor_redo
+    test eax, eax
+    jnz .fail_srch
+    call editor_undo
+    test eax, eax
+    jnz .fail_srch
+    dec r13d
+    jnz .undo_cyc
+    cmp [rbx + ed.undo_data_len], r12
+    jne .fail_srch
+    call editor_redo
+    test eax, eax
+    jnz .fail_srch
+    lea rdi, [t_led_ch]
+    mov esi, 1
+    call editor_insert_bytes
+    call editor_undo
+    test eax, eax
+    jnz .fail_srch
+    call editor_undo
+    test eax, eax
+    jnz .fail_srch
+    cmp qword [rbx + ed.doc_bytes], 0
+    jne .fail_srch
+    call editor_free
+
+    call cli_parse_reset
+    lea rdi, [t_cli_f]
+    mov esi, 2
+    call cli_parse_arg
+    lea rdi, [t_cli_q]
+    mov esi, 2
+    call cli_parse_arg
+    lea rdi, [t_cli_qry]
+    mov esi, t_cli_qry_len
+    call cli_parse_arg
+    lea rdi, [t_cli_end]
+    mov esi, 2
+    call cli_parse_arg
+    lea rdi, [t_cli_weird]
+    mov esi, t_cli_weird_len
+    call cli_parse_arg
+    cmp dword [r15 + ctx.cli_tail], 1
+    jne .fail_srch
+    cmp dword [r15 + ctx.cli_query_set], 1
+    jne .fail_srch
+    cmp dword [r15 + ctx.cli_action], 0
+    jne .fail_srch
+    cmp dword [r15 + ctx.query_len], t_cli_qry_len
+    jne .fail_srch
+    cmp dword [r15 + ctx.file_path_u8_len], t_cli_weird_len
+    jne .fail_srch
+
+    call cli_parse_reset
+    lea rdi, [t_cli_help]
+    mov esi, 6
+    call cli_parse_arg
+    cmp dword [r15 + ctx.cli_action], 1
+    jne .fail_srch
+    call cli_parse_reset
+    lea rdi, [t_cli_ver]
+    mov esi, 9
+    call cli_parse_arg
+    cmp dword [r15 + ctx.cli_action], 2
+    jne .fail_srch
+
+    lea rdi, [t_cli_name]
+    mov esi, t_cli_name_len
+    call sys_open_create_u8
+    cmp rax, INVALID_HANDLE_VALUE
+    je .fail_srch
+    mov rbx, rax
+    mov rdi, rbx
+    lea rsi, [t_cli_data]
+    mov edx, t_cli_data_len
+    call sys_write_handle
+    mov rdi, rbx
+    call sys_close
+
+    call cli_parse_reset
+    lea rdi, [t_cli_tail]
+    mov esi, 6
+    call cli_parse_arg
+    lea rdi, [t_cli_query]
+    mov esi, 7
+    call cli_parse_arg
+    lea rdi, [t_cli_err]
+    mov esi, 3
+    call cli_parse_arg
+    lea rdi, [t_cli_name]
+    mov esi, t_cli_name_len
+    call cli_parse_arg
+    call file_open_current
+    test eax, eax
+    jnz .fail_srch
+    call cli_apply_options
+.cli_wait:
+    cmp dword [r15 + ctx.index_done], 0
+    jne .cli_ready
+    mov edi, 5
+    call sys_sleep_ms
+    jmp .cli_wait
+.cli_ready:
+    call filter_run_sync
+    cmp dword [r15 + ctx.tail_active], 1
+    jne .fail_srch
+    cmp dword [r15 + ctx.pending_jump], 0
+    jne .fail_srch
+    cmp dword [r15 + ctx.view_mode], MODE_FILTER
+    jne .fail_srch
+    cmp dword [r15 + ctx.query_active], 1
+    jne .fail_srch
+    cmp qword [r15 + ctx.total_matches], 1
+    jne .fail_srch
+    mov dword [r15 + ctx.cli_tail], 0
+    mov dword [r15 + ctx.tail_active], 0
+    mov dword [r15 + ctx.pending_jump], 0
+    mov dword [r15 + ctx.view_mode], MODE_ALL
+    call cli_apply_options
+    cmp dword [r15 + ctx.pending_jump], 1
+    jne .fail_srch
+    cmp dword [r15 + ctx.view_mode], MODE_FILTER
+    jne .fail_srch
+    call cli_parse_reset
+    lea rdi, [t_cli_q]
+    mov esi, 2
+    call cli_parse_arg
+    lea rdi, [t_cli_ws]
+    mov esi, 3
+    call cli_parse_arg
+    mov dword [r15 + ctx.view_mode], MODE_ALL
+    mov dword [r15 + ctx.tail_active], 0
+    mov dword [r15 + ctx.pending_jump], 0
+    call cli_apply_options
+    cmp dword [r15 + ctx.view_mode], MODE_ALL
+    jne .fail_srch
+    cmp dword [r15 + ctx.query_active], 0
+    jne .fail_srch
+    cmp dword [r15 + ctx.pending_jump], 0
+    jne .fail_srch
+    call cli_parse_reset
+    lea rdi, [t_cli_q]
+    mov esi, 2
+    call cli_parse_arg
+    lea rdi, [t_cli_err]
+    mov esi, 3
+    call cli_parse_arg
+    lea rdi, [t_cli_q]
+    mov esi, 2
+    call cli_parse_arg
+    lea rdi, [t_cli_ws]
+    xor esi, esi
+    call cli_parse_arg
+    cmp dword [r15 + ctx.cli_query_set], 0
+    jne .fail_srch
+    call file_close_current
+    lea rdi, [t_cli_name]
+    mov esi, t_cli_name_len
+    call sys_unlink_u8
+    mov dword [r15 + ctx.view_mode], MODE_ALL
+    mov dword [r15 + ctx.tail_active], 0
+    mov dword [r15 + ctx.query_active], 0
+    mov dword [r15 + ctx.pending_jump], 0
+
+    mov dword [r15 + ctx.is_pipe], 0
+    lea rdi, [t_syn_fn_json]
+    mov esi, t_syn_fn_json_len
+    call file_set_path_from_u8
+    call syntax_detect_file
+    cmp dword [r15 + ctx.file_syntax], SYN_JSON
+    jne .fail_parse
+
+    lea rdi, [t_syn_fn_yml]
+    mov esi, t_syn_fn_yml_len
+    call file_set_path_from_u8
+    call syntax_detect_file
+    cmp dword [r15 + ctx.file_syntax], SYN_YAML
+    jne .fail_parse
+
+    lea rdi, [t_syn_fn_toml]
+    mov esi, t_syn_fn_toml_len
+    call file_set_path_from_u8
+    call syntax_detect_file
+    cmp dword [r15 + ctx.file_syntax], SYN_INI
+    jne .fail_parse
+
+    lea rdi, [t_syn_fn_svc]
+    mov esi, t_syn_fn_svc_len
+    call file_set_path_from_u8
+    call syntax_detect_file
+    cmp dword [r15 + ctx.file_syntax], SYN_INI
+    jne .fail_parse
+
+    lea rdi, [t_syn_fn_xml]
+    mov esi, t_syn_fn_xml_len
+    call file_set_path_from_u8
+    call syntax_detect_file
+    cmp dword [r15 + ctx.file_syntax], SYN_XML
+    jne .fail_parse
+
+    lea rdi, [t_syn_fn_log]
+    mov esi, t_syn_fn_log_len
+    call file_set_path_from_u8
+    call syntax_detect_file
+    cmp dword [r15 + ctx.file_syntax], SYN_AUTO
+    jne .fail_parse
+
+    mov dword [r15 + ctx.is_pipe], 1
+    lea rdi, [t_syn_fn_json]
+    mov esi, t_syn_fn_json_len
+    call file_set_path_from_u8
+    call syntax_detect_file
+    cmp dword [r15 + ctx.file_syntax], SYN_AUTO
+    jne .fail_parse
+    mov dword [r15 + ctx.is_pipe], 0
+
+    lea rdi, [t_syn_json]
+    mov esi, t_syn_json_len
+    mov edx, SYN_JSON
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 2], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 4], SYN_C_PUNCT
+    jne .fail_parse
+    cmp byte [t_syn_out + 6], SYN_C_STR
+    jne .fail_parse
+    cmp byte [t_syn_out + 14], SYN_C_NUM
+    jne .fail_parse
+    cmp byte [t_syn_out + 22], SYN_C_BOOL
+    jne .fail_parse
+
+    lea rdi, [t_syn_yaml]
+    mov esi, t_syn_yaml_len
+    mov edx, SYN_YAML
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 0], SYN_C_PUNCT
+    jne .fail_parse
+    cmp byte [t_syn_out + 2], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 8], SYN_C_NUM
+    jne .fail_parse
+    cmp byte [t_syn_out + 21], SYN_C_MUTED
+    jne .fail_parse
+
+    lea rdi, [t_syn_ini_s]
+    mov esi, t_syn_ini_s_len
+    mov edx, SYN_INI
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 1], SYN_C_NUM
+    jne .fail_parse
+
+    lea rdi, [t_syn_ini_kv]
+    mov esi, t_syn_ini_kv_len
+    mov edx, SYN_INI
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 0], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 5], SYN_C_PUNCT
+    jne .fail_parse
+    cmp byte [t_syn_out + 7], SYN_C_NUM
+    jne .fail_parse
+
+    lea rdi, [t_syn_xml]
+    mov esi, t_syn_xml_len
+    mov edx, SYN_XML
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 1], SYN_C_BOOL
+    jne .fail_parse
+    cmp byte [t_syn_out + 6], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 10], SYN_C_STR
+    jne .fail_parse
+    cmp byte [t_syn_out + 13], SYN_C_MUTED
+    jne .fail_parse
+
+    lea rdi, [t_syn_jctl]
+    mov esi, t_syn_jctl_len
+    mov edx, SYN_AUTO
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 0], SYN_C_MUTED
+    jne .fail_parse
+    cmp byte [t_syn_out + 20], SYN_C_INFO
+    jne .fail_parse
+    cmp byte [t_syn_out + 25], SYN_C_NUM
+    jne .fail_parse
+    cmp byte [t_syn_out + 39], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 44], SYN_C_STR
+    jne .fail_parse
+
+    lea rdi, [t_syn_jctl_j]
+    mov esi, t_syn_jctl_j_len
+    mov edx, SYN_AUTO
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 20], SYN_C_INFO
+    jne .fail_parse
+    cmp byte [t_syn_out + 30], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 39], SYN_C_ERR
+    jne .fail_parse
+    cmp byte [t_syn_out + 49], SYN_C_NUM
+    jne .fail_parse
+
+    lea rdi, [t_syn_auto_json]
+    mov esi, t_syn_auto_json_len
+    mov edx, SYN_AUTO
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 2], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 11], SYN_C_ERR
+    jne .fail_parse
+    cmp byte [t_syn_out + 21], SYN_C_NUM
+    jne .fail_parse
+
+    lea rdi, [t_syn_auto_err]
+    mov esi, t_syn_auto_err_len
+    mov edx, SYN_AUTO
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 20], SYN_C_ERR
+    jne .fail_parse
+
+    lea rdi, [t_syn_auto_bjson]
+    mov esi, t_syn_auto_bjson_len
+    mov edx, SYN_AUTO
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 20], SYN_C_PUNCT
+    jne .fail_parse
+    cmp byte [t_syn_out + 22], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 30], SYN_C_ERR
+    jne .fail_parse
+
+    lea rdi, [t_syn_json]
+    mov esi, t_syn_json_len
+    mov edx, SYN_JSON
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    mov dword [r15 + ctx.cols], 80
+    mov dword [r15 + ctx.rows], 25
+    sub rsp, 32
+    mov dword [rsp], TH_BG_MAIN
+    lea rax, [t_syn_out]
+    mov [rsp + 8], rax
+    mov dword [rsp + 16], t_syn_json_len
+    mov qword [rsp + 24], 2
+    xor edi, edi
+    xor esi, esi
+    lea rdx, [t_syn_json + 2]
+    mov ecx, t_syn_json_len - 2
+    mov r8d, 40
+    mov r9d, TH_FG_MAIN
+    call render_put_text_syntax
+    add rsp, 32
+    mov rax, [r15 + ctx.curr_cells]
+    cmp dword [rax + 0 * sizeof.Cell + cell.fg], TH_JSON_KEY
+    jne .fail_parse
+    cmp dword [rax + 12 * sizeof.Cell + cell.fg], TH_JSON_NUM
+    jne .fail_parse
+    cmp dword [rax + 20 * sizeof.Cell + cell.fg], TH_JSON_BOOL
+    jne .fail_parse
+
+    lea rdi, [t_syn_fn_json]
+    mov esi, 1
+    lea rdx, [t_syn_fn_json]
+    mov ecx, 2
+    xor r8d, r8d
+    call find_span_sse2
+    cmp rax, -1
+    jne .fail_simd
+    lea rdi, [t_syn_fn_json]
+    mov esi, 1
+    lea rdx, [t_syn_fn_json]
+    xor ecx, ecx
+    xor r8d, r8d
+    call find_span_sse2
+    cmp rax, -1
+    jne .fail_simd
+    cmp dword [r15 + ctx.simd_level], 2
+    jne .simd_grd_done
+    lea rdi, [t_syn_fn_json]
+    mov esi, 1
+    lea rdx, [t_syn_fn_json]
+    mov ecx, 2
+    xor r8d, r8d
+    call find_span_avx2
+    cmp rax, -1
+    jne .fail_simd
+    lea rdi, [t_syn_fn_json]
+    mov esi, 1
+    lea rdx, [t_syn_fn_json]
+    xor ecx, ecx
+    xor r8d, r8d
+    call find_span_avx2
+    cmp rax, -1
+    jne .fail_simd
+.simd_grd_done:
+
+    lea rdi, [t_syn_yml_qsp]
+    mov esi, t_syn_yml_qsp_len
+    mov edx, SYN_YAML
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 1], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 6], SYN_C_PUNCT
+    jne .fail_parse
+
+    lea rdi, [t_syn_yml_sq]
+    mov esi, t_syn_yml_sq_len
+    mov edx, SYN_YAML
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 4], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 7], SYN_C_PUNCT
+    jne .fail_parse
+
+    lea rdi, [t_syn_yml_url]
+    mov esi, t_syn_yml_url_len
+    mov edx, SYN_YAML
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 0], SYN_C_KEY
+    jne .fail_parse
+    cmp byte [t_syn_out + 3], SYN_C_PUNCT
+    jne .fail_parse
+    cmp byte [t_syn_out + 10], SYN_C_DEF
+    jne .fail_parse
+
+    lea rdi, [t_syn_yml_flt]
+    mov esi, t_syn_yml_flt_len
+    mov edx, SYN_YAML
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 8], SYN_C_NUM
+    jne .fail_parse
+    cmp byte [t_syn_out + 10], SYN_C_NUM
+    jne .fail_parse
+
+    lea rdi, [t_syn_jsonc]
+    mov esi, t_syn_jsonc_len
+    mov edx, SYN_JSON
+    lea rcx, [t_syn_out]
+    mov r8d, 256
+    call syntax_classify_line
+    cmp eax, 1
+    jne .fail_parse
+    cmp byte [t_syn_out + 3], SYN_C_MUTED
+    jne .fail_parse
+    cmp byte [t_syn_out + 11], SYN_C_NUM
+    jne .fail_parse
+
     call render_free
     lea rdi, [msg_pass]
     mov esi, msg_pass_len
@@ -2445,6 +3244,49 @@ t_tab_len   = $ - t_tab_str
 t_utf8_str  db 0xD0, 0x9F, 0xD1, 0x80
 t_utf8_len  = $ - t_utf8_str
 
+t_syn_out       rb 256
+t_syn_fn_json   db 'app.json'
+t_syn_fn_json_len = $ - t_syn_fn_json
+t_syn_fn_yml    db 'config.yml'
+t_syn_fn_yml_len = $ - t_syn_fn_yml
+t_syn_fn_toml   db 'cargo.toml'
+t_syn_fn_toml_len = $ - t_syn_fn_toml
+t_syn_fn_svc    db 'nginx.service'
+t_syn_fn_svc_len = $ - t_syn_fn_svc
+t_syn_fn_xml    db 'proj.xml'
+t_syn_fn_xml_len = $ - t_syn_fn_xml
+t_syn_fn_log    db 'app.log'
+t_syn_fn_log_len = $ - t_syn_fn_log
+t_syn_json      db '{"k":"v","n":42,"ok":true}'
+t_syn_json_len  = $ - t_syn_json
+t_syn_yaml      db '- type: !type:Entity # note'
+t_syn_yaml_len  = $ - t_syn_yaml
+t_syn_ini_s     db '[server]'
+t_syn_ini_s_len = $ - t_syn_ini_s
+t_syn_ini_kv    db 'port = 8080'
+t_syn_ini_kv_len = $ - t_syn_ini_kv
+t_syn_xml       db '<item id="1"><!-- c -->'
+t_syn_xml_len   = $ - t_syn_xml
+t_syn_jctl      db 'Jan 02 04:09:12 box sshd[1234]: failed user=root'
+t_syn_jctl_len  = $ - t_syn_jctl
+t_syn_jctl_j    db 'Jan 02 04:09:12 box app[9]: {"level":"error","n":7}'
+t_syn_jctl_j_len = $ - t_syn_jctl_j
+t_syn_auto_json db '{"level":"error","n":42}'
+t_syn_auto_json_len = $ - t_syn_auto_json
+t_syn_auto_err  db 'Jan 02 04:09:12 box ERROR disk full'
+t_syn_auto_err_len = $ - t_syn_auto_err
+t_syn_auto_bjson db 'Jan 02 04:09:12 box {"level":"error"}'
+t_syn_auto_bjson_len = $ - t_syn_auto_bjson
+t_syn_yml_qsp   db '"key" : value'
+t_syn_yml_qsp_len = $ - t_syn_yml_qsp
+t_syn_yml_sq    db "'it''s': value"
+t_syn_yml_sq_len = $ - t_syn_yml_sq
+t_syn_yml_url   db 'url: https://example.com'
+t_syn_yml_url_len = $ - t_syn_yml_url
+t_syn_yml_flt   db 'offset: -.5'
+t_syn_yml_flt_len = $ - t_syn_yml_flt
+t_syn_jsonc     db '/* true */ 1'
+t_syn_jsonc_len = $ - t_syn_jsonc
 msg_pass    db 'PASS: logray tests ok', 10
 msg_pass_len = $ - msg_pass
 msg_f_exp   db 'FAIL: export/tab/recent', 10
@@ -2602,6 +3444,38 @@ t_sample_name db 'sample.log'
 t_sample_name_len = $ - t_sample_name
 t_seam_name   db 'test_seam_64k.log'
 t_seam_name_len = $ - t_seam_name
+t_tseam_name  db 'test_tail_seam.log'
+t_tseam_name_len = $ - t_tseam_name
+t_tseam_p1    db 'ok',10,'ok',10,'err'
+t_tseam_p2    db 'or',10
+t_lflt_name   db 'test_long_flt.log'
+t_lflt_name_len = $ - t_lflt_name
+t_lflt_tail   db 'ERROR',10
+t_lflt_q1     db 'ERROR'
+t_lflt_q2     db '-NOPE'
+t_led_name    db 'test_long_ed.log'
+t_led_name_len = $ - t_led_name
+t_led_ch      db 'X'
+t_tflt_name   db 'test_tflt.log'
+t_tflt_name_len = $ - t_tflt_name
+t_tflt_p2     db 'x',10,'A',10
+t_cli_f       db '-f'
+t_cli_q       db '-q'
+t_cli_end     db '--'
+t_cli_tail    db '--tail'
+t_cli_query   db '--query'
+t_cli_help    db '--help'
+t_cli_ver     db '--version'
+t_cli_err     db 'ERR'
+t_cli_ws      db '   '
+t_cli_qry     db '"foo bar" -nope'
+t_cli_qry_len = $ - t_cli_qry
+t_cli_weird   db '-weird.log'
+t_cli_weird_len = $ - t_cli_weird
+t_cli_name    db 'test_cli.log'
+t_cli_name_len = $ - t_cli_name
+t_cli_data    db 'ok',10,'ERR boom',10
+t_cli_data_len = $ - t_cli_data
 t_sample_line db '2026-01-01T00:00:00Z ERROR svc=auth msg="login failed"', 10
 t_sample_line_len = $ - t_sample_line
 t_emoji_path db 'build\Reserve Station - ',0xD0,0xB0,0xD0,0xB4,0xD0,0xBC,0xD0,0xB8,0xD0,0xBD,'-',0xD0,0xB7,0xD0,0xBE,0xD0,0xBD,0xD0,0xB0,' - ',0xF0,0x9F,0x92,0xAC,0xE2,0x94,0x82,0xD0,0xB1,0xD0,0xB5,0xD1,0x81,0xD0,0xB5,0xD0,0xB4,0xD0,0xBA,0xD0,0xB0,' [1291325264751628392].txt'

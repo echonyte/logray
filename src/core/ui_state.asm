@@ -1604,6 +1604,8 @@ ui_handle_event:
     je .toggle_case
     cmp eax, 'a'
     je .toggle_ansi
+    cmp eax, 's'
+    je .toggle_syntax
     cmp eax, 'b'
     je .toggle_alert
     cmp eax, 'y'
@@ -1731,6 +1733,22 @@ ui_handle_event:
     mov [r15 + ctx.status_msg], rax
     mov dword [r15 + ctx.status_msg_len], ui_str_ansi_raw_len
 .ta_kind:
+    mov dword [r15 + ctx.status_kind], ST_INFO
+    ret
+
+.toggle_syntax:
+    xor dword [r15 + ctx.syntax_off], 1
+    cmp dword [r15 + ctx.syntax_off], 0
+    jne .ts_off
+    lea rax, [ui_str_syn_on]
+    mov [r15 + ctx.status_msg], rax
+    mov dword [r15 + ctx.status_msg_len], ui_str_syn_on_len
+    jmp .ts_kind
+.ts_off:
+    lea rax, [ui_str_syn_off]
+    mov [r15 + ctx.status_msg], rax
+    mov dword [r15 + ctx.status_msg_len], ui_str_syn_off_len
+.ts_kind:
     mov dword [r15 + ctx.status_kind], ST_INFO
     ret
 

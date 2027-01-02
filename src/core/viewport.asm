@@ -347,7 +347,7 @@ vp_draw_one_line:
     push r12
     push r13
     push r14
-    sub rsp, 80
+    sub rsp, 80 + SYN_BUF_CAP
     mov [rsp + 0], edi
     mov [rsp + 4], esi
     mov [rsp + 8], edx
@@ -355,8 +355,8 @@ vp_draw_one_line:
     mov [rsp + 20], r8d
     mov dword [rsp + 36], 0
     mov r12, r9
-    mov r13, [rsp + 80 + 48]
-    mov rax, [rsp + 80 + 56]
+    mov r13, [rsp + 80 + SYN_BUF_CAP + 48]
+    mov rax, [rsp + 80 + SYN_BUF_CAP + 56]
     mov [rsp + 56], rax
     call vp_calc_gutter_w
     mov [rsp + 32], eax
@@ -449,7 +449,46 @@ vp_draw_one_line:
     and ebp, -4
     jmp .h_step
 .h_ok:
-
+    cmp dword [r15 + ctx.syntax_off], 0
+    jne .draw_plain
+    cmp dword [r15 + ctx.ansi_mode], 0
+    jne .draw_plain
+    mov rdi, [rsp + 40]
+    mov rsi, [rsp + 48]
+    mov edx, [r15 + ctx.file_syntax]
+    lea rcx, [rsp + 80]
+    mov r8d, SYN_BUF_CAP
+    call syntax_classify_line
+    test eax, eax
+    jz .draw_plain
+    mov ecx, SYN_BUF_CAP
+    mov rax, [rsp + 48]
+    cmp rax, rcx
+    ja .syn_clen_ok
+    mov ecx, eax
+.syn_clen_ok:
+    mov r10, r12
+    sub r10, [rsp + 40]
+    sub rsp, 32
+    mov eax, [rsp + 32 + 24]
+    mov [rsp], eax
+    lea rax, [rsp + 32 + 80]
+    mov [rsp + 8], rax
+    mov [rsp + 16], ecx
+    mov [rsp + 24], r10
+    mov edi, [rsp + 32 + 0]
+    add edi, [rsp + 32 + 32]
+    mov esi, [rsp + 32 + 4]
+    mov rdx, r12
+    mov rcx, r13
+    mov r8d, [rsp + 32 + 8]
+    sub r8d, [rsp + 32 + 32]
+    mov r9d, [rsp + 32 + 28]
+    call render_put_text_syntax
+    add rsp, 32
+    mov [rsp + 36], edx
+    jmp .after_draw
+.draw_plain:
     sub rsp, 16
     mov eax, [rsp + 40]
     mov [rsp], eax
@@ -464,6 +503,7 @@ vp_draw_one_line:
     call render_put_text_bg
     add rsp, 16
     mov [rsp + 36], edx
+.after_draw:
 
     cmp dword [r15 + ctx.query_active], 0
     je .after_text
@@ -674,7 +714,7 @@ vp_draw_one_line:
     xor r9d, r9d
     call render_put_cell
 .ret:
-    add rsp, 80
+    add rsp, 80 + SYN_BUF_CAP
     pop r14
     pop r13
     pop r12
@@ -876,7 +916,7 @@ vp_draw_filter_lines:
     push r12
     push r13
     push r14
-    sub rsp, 64
+    sub rsp, 80
 
     mov [rsp + 0], edi
     mov [rsp + 4], esi
@@ -891,7 +931,7 @@ vp_draw_filter_lines:
     test r9, r9
     jz .fdone
     mov rdi, [r15 + ctx.filter_top]
-    mov eax, [r9 + r8 * 4]
+    mov rax, [r9 + r8 * 8]
     cmp rdi, rax
     jae .fdone
     mov [rsp + 16], r8
@@ -905,7 +945,7 @@ vp_draw_filter_lines:
     mov rdx, rax
     add rdx, rcx
     shr rdx, 1
-    mov r10d, [r9 + rdx * 4 + 4]
+    mov r10, [r9 + rdx * 8 + 8]
     cmp rdi, r10
     jb .fbs_l
     lea rax, [rdx + 1]
@@ -923,9 +963,9 @@ vp_draw_filter_lines:
     cmp rbx, [rsp + 16]
     jae .fdone
     mov r9, [rsp + 24]
-    mov r10d, [r9 + rbx * 4]
-    mov r11d, [r9 + rbx * 4 + 4]
-    cmp r11d, r10d
+    mov r10, [r9 + rbx * 8]
+    mov r11, [r9 + rbx * 8 + 8]
+    cmp r11, r10
     jbe .fc_skip
     mov [rsp + 32], rbx
     mov [rsp + 40], r10
@@ -942,6 +982,7 @@ vp_draw_filter_lines:
     dec rcx
     inc rdx
 .fc_rd:
+    mov [rsp + 64], rcx
     mov rdi, [r15 + ctx.file_handle_ui]
     mov rsi, [r15 + ctx.ui_read_buf]
     call sys_pread
@@ -1000,10 +1041,27 @@ vp_draw_filter_lines:
     jne .fncr
     dec rsi
 .fncr:
+    cmp r14, [rsp + 56]
+    jne .fshort
+    mov rax, [rsp + 56]
+    sub rax, [r15 + ctx.ui_read_buf]
+    add rax, [rsp + 64]
+    cmp rax, [r15 + ctx.file_size]
+    jae .fshort
+    push rsi
+    mov rdi, [r15 + ctx.file_handle_ui]
+    mov rsi, r12
+    sub rsi, [r15 + ctx.ui_read_buf]
+    add rsi, [rsp + 8 + 64]
+    call filter_match_long_line
+    pop rdx
+    jmp .fm_res
+.fshort:
     mov rdi, r12
     push rsi
     call query_match_line
     pop rdx
+.fm_res:
     test eax, eax
     jz .fnext_ln
     mov rax, [rsp + 40]
@@ -1040,7 +1098,7 @@ vp_draw_filter_lines:
     jmp .fchunk
 
 .fdone:
-    add rsp, 64
+    add rsp, 80
     pop r14
     pop r13
     pop r12

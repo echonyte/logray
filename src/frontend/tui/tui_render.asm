@@ -385,11 +385,11 @@ render_put_text_bg:
     mov ebx, r9d
     mov ecx, [rbp + 48]
     mov [rsp + 12], ecx
-    xor r11d, r11d
+    mov dword [rsp + 20], 0
 .loop:
     test r13, r13
     jz .done
-    cmp r11d, r14d
+    cmp [rsp + 20], r14d
     jge .done
     mov rdi, r12
     mov rsi, r13
@@ -399,37 +399,130 @@ render_put_text_bg:
     cmp eax, 9
     je .tab
     mov edi, [rsp]
-    add edi, r11d
+    add edi, [rsp + 20]
     mov esi, [rsp + 8]
     mov edx, eax
     mov ecx, ebx
     mov r8d, [rsp + 12]
     xor r9d, r9d
     call render_put_cell
-    inc r11d
+    inc dword [rsp + 20]
     jmp .loop
 .tab:
-    mov eax, r11d
+    mov eax, [rsp + 20]
     add eax, 4
     and eax, -4
     mov [rsp + 16], eax
 .tab_fill:
-    cmp r11d, [rsp + 16]
+    mov eax, [rsp + 20]
+    cmp eax, [rsp + 16]
     jge .loop
-    cmp r11d, r14d
+    cmp eax, r14d
     jge .done
     mov edi, [rsp]
-    add edi, r11d
+    add edi, eax
     mov esi, [rsp + 8]
     mov edx, ' '
     mov ecx, ebx
     mov r8d, [rsp + 12]
     xor r9d, r9d
     call render_put_cell
-    inc r11d
+    inc dword [rsp + 20]
     jmp .tab_fill
 .done:
-    mov eax, r11d
+    mov eax, [rsp + 20]
+    xor edx, edx
+    test r13, r13
+    setnz dl
+    mov rsp, rbp
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+render_put_text_syntax:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    mov rbp, rsp
+    sub rsp, 48
+    mov [rsp], rdi
+    mov [rsp + 8], esi
+    mov r12, rdx
+    mov r13, rcx
+    mov r14d, r8d
+    mov ebx, r9d
+    mov ecx, [rbp + 48]
+    mov [rsp + 12], ecx
+    mov rax, [rbp + 56]
+    mov [rsp + 32], rax
+    mov eax, [rbp + 64]
+    mov [rsp + 40], rax
+    mov rax, [rbp + 72]
+    mov [rsp + 24], rax
+    mov dword [rsp + 20], 0
+.loop:
+    test r13, r13
+    jz .done
+    cmp [rsp + 20], r14d
+    jge .done
+    mov rdi, r12
+    mov rsi, r13
+    call utf8_decode_one
+    mov r10, [rsp + 24]
+    add [rsp + 24], rdx
+    add r12, rdx
+    sub r13, rdx
+    cmp eax, 9
+    je .tab
+    mov ecx, ebx
+    cmp r10, [rsp + 40]
+    jae .put
+    mov rdx, [rsp + 32]
+    movzx r9d, byte [rdx + r10]
+    test r9d, r9d
+    jz .put
+    cmp r9d, SYN_PALETTE_CNT
+    jae .put
+    lea rdx, [syntax_palette_lut]
+    mov ecx, [rdx + r9 * 4]
+.put:
+    mov edi, [rsp]
+    add edi, [rsp + 20]
+    mov esi, [rsp + 8]
+    mov edx, eax
+    mov r8d, [rsp + 12]
+    xor r9d, r9d
+    call render_put_cell
+    inc dword [rsp + 20]
+    jmp .loop
+.tab:
+    mov eax, [rsp + 20]
+    add eax, 4
+    and eax, -4
+    mov [rsp + 16], eax
+.tab_fill:
+    mov eax, [rsp + 20]
+    cmp eax, [rsp + 16]
+    jge .loop
+    cmp eax, r14d
+    jge .done
+    mov edi, [rsp]
+    add edi, eax
+    mov esi, [rsp + 8]
+    mov edx, ' '
+    mov ecx, ebx
+    mov r8d, [rsp + 12]
+    xor r9d, r9d
+    call render_put_cell
+    inc dword [rsp + 20]
+    jmp .tab_fill
+.done:
+    mov eax, [rsp + 20]
     xor edx, edx
     test r13, r13
     setnz dl

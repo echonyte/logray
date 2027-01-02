@@ -6,13 +6,15 @@
 
 Консольный просмотрщик логов со встроенным редактором на x86-64 Flat Assembler (FASM).
 Файлы открываются только для чтения, пока не включён режим редактирования и изменения не сохранены.
-Один `.exe` +-77 КБ на Windows (`KERNEL32.DLL` + `USER32.DLL`) и один статический ELF64-бинарник +-75 КБ на Linux (без libc).
+Один `.exe` ~88 КБ на Windows (`KERNEL32.DLL` + `USER32.DLL`) и один статический ELF64-бинарник ~85 КБ на Linux (без libc).
 Нужна Windows 10/11 (x64) или Linux (x86-64).
+Проверено на логах 1-10 ГБ (106M строк): 1 ГБ открывается за ~380 мс из кэша ОС (на холодную упирается в диск), ~27 МБ RAM.
 
 ## Запуск
 
 ```text
 logray app.log
+logray -f -q ERROR app.log
 journalctl -f | logray
 logray -h | --version
 ```
@@ -32,7 +34,7 @@ logray -h | --version
 | `Tab` | `All` / `Filter` (в полях ввода - автодополнение пути) |
 | `n` / `N` / `F3` / `Shift+F3` | Следующее / предыдущее совпадение (`e`/`E`: ошибка; `w`/`W`: warn) |
 | `f` / `Shift+F` / `[Tail]` | Живой хвост (`Shift+F` держит хвост с фильтром) |
-| `c` / `a` / `i` / `b` | Регистр / ANSI strip или raw / инспектор / bell-алерт в tail |
+| `c` / `a` / `s` / `i` / `b` | Регистр / ANSI strip или raw / подсветка / инспектор / bell-алерт в tail |
 | `Ctrl+C` / `y` / `Ctrl+A` | Копировать выделение или строку / строку / выделить всё |
 | `x` / `o` / `Ctrl+O` / `Ctrl+G` | Экспорт / открыть файл / перейти к строке |
 | `F4` / `Ctrl+E` / `Ctrl+N` | Редактировать файл / новый пустой файл |
@@ -54,6 +56,7 @@ logray -h | --version
 - Недавние файлы: `%APPDATA%\logray\recent.txt` (Windows), `$XDG_CONFIG_HOME/logray/recent.txt` или `~/.config/logray/recent.txt` (Linux).
 - Поток из `stdin` пишется во временный файл (до 2 ГБ) и удаляется при закрытии.
 - Для английских или ISO-дат в `journalctl`: `LC_ALL=C journalctl -u ssh -f | logray` или `-o short-iso`.
+- Построчная подсветка синтаксиса для логов (journalctl, syslog, ISO, logfmt), JSON, YAML, TOML/INI и XML (переключение по `s`).
 
 ## Установка
 
@@ -70,7 +73,7 @@ wget -qO /tmp/logray https://github.com/echonyte/logray/releases/latest/download
 Debian / Ubuntu (`.deb`):
 
 ```bash
-wget -qO /tmp/logray.deb https://github.com/echonyte/logray/releases/download/v1.0.0/logray_1.0.0_amd64.deb \
+wget -qO /tmp/logray.deb https://github.com/echonyte/logray/releases/download/v1.1.0/logray_1.1.0_amd64.deb \
   && sudo dpkg -i /tmp/logray.deb \
   && rm -f /tmp/logray.deb
 ```

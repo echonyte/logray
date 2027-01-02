@@ -47,14 +47,22 @@ pipe_spool_thread_entry:
     cmp dword [r15 + ctx.is_pipe], 0
     je .free
     mov r13d, eax
+    xor ebx, ebx
+.wr_loop:
+    cmp ebx, r13d
+    jae .wr_done
     mov rdi, r14
-    mov rsi, r12
+    lea rsi, [r12 + rbx]
     mov edx, r13d
+    sub edx, ebx
     mov rcx, [r15 + ctx.spool_size]
     call sys_pwrite
     cmp rax, 0
     jle .eof
     add [r15 + ctx.spool_size], rax
+    add rbx, rax
+    jmp .wr_loop
+.wr_done:
     mov rdi, [r15 + ctx.plat_wake]
     test rdi, rdi
     jz .loop
@@ -117,6 +125,7 @@ pipe_spool_start:
     mov ecx, str_stdin_lbl_len
     mov [r15 + ctx.file_path_u8_len], ecx
     rep movsb
+    mov dword [r15 + ctx.file_syntax], SYN_AUTO
 
     call sys_create_event
     test rax, rax

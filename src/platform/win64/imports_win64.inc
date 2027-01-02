@@ -20,6 +20,7 @@ kernel32_table:
     imp_GlobalLock                 dq RVA _GlobalLock
     imp_GlobalUnlock               dq RVA _GlobalUnlock
     imp_GlobalFree                 dq RVA _GlobalFree
+    imp_GlobalSize                 dq RVA _GlobalSize
     imp_GetFullPathNameW           dq RVA _GetFullPathNameW
     imp_GetConsoleMode             dq RVA _GetConsoleMode
     imp_SetConsoleMode             dq RVA _SetConsoleMode
@@ -114,6 +115,9 @@ _GlobalUnlock               dw 0
 align 2
 _GlobalFree                 dw 0
                             db 'GlobalFree', 0
+align 2
+_GlobalSize                 dw 0
+                            db 'GlobalSize', 0
 align 2
 _GetFullPathNameW           dw 0
                             db 'GetFullPathNameW', 0

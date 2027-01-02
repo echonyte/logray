@@ -92,6 +92,7 @@ export_slice_to_path_u8:
     dec rcx
     inc rdx
 .fc_read:
+    mov [rsp + 1056], rcx
     mov rdi, [r15 + ctx.file_handle_ui]
     mov rsi, [r15 + ctx.ui_read_buf]
     call sys_pread
@@ -138,6 +139,114 @@ export_slice_to_path_u8:
     inc r9
     jmp .fc_nl
 .fc_eol:
+    cmp r9, r14
+    jne .fc_short
+    mov rax, r14
+    sub rax, [r15 + ctx.ui_read_buf]
+    add rax, [rsp + 1056]
+    cmp rax, [r15 + ctx.file_size]
+    jae .fc_short
+    mov rsi, r13
+    sub rsi, [r15 + ctx.ui_read_buf]
+    add rsi, [rsp + 1056]
+    push rsi
+    mov rdi, [r15 + ctx.file_handle_ui]
+    call filter_match_long_line
+    pop rsi
+    test eax, eax
+    jz .fc_next
+    mov r13, rsi
+    xor r14d, r14d
+.fc_long_rd:
+    mov rdi, [r15 + ctx.file_handle_ui]
+    mov rsi, [r15 + ctx.ui_read_buf]
+    mov edx, 65536
+    mov rcx, r13
+    call sys_pread
+    cmp rax, 0
+    jle .fc_long_eof
+    xor r9d, r9d
+.fc_long_sc:
+    cmp r9, rax
+    jae .fc_long_all
+    mov rcx, [r15 + ctx.ui_read_buf]
+    cmp byte [rcx + r9], 10
+    je .fc_long_hit
+    inc r9
+    jmp .fc_long_sc
+.fc_long_all:
+    test r14d, r14d
+    jz .fc_la_cr
+    push rax
+    lea rdi, [exp_cr]
+    mov esi, 1
+    call export_append_bytes
+    pop r9
+    cmp rax, -1
+    je .fail_free
+    mov rax, r9
+    xor r14d, r14d
+.fc_la_cr:
+    mov rsi, rax
+    mov rcx, [r15 + ctx.ui_read_buf]
+    cmp byte [rcx + rsi - 1], 13
+    jne .fc_la_put
+    dec rsi
+    mov r14d, 1
+.fc_la_put:
+    add r13, rax
+    test rsi, rsi
+    jz .fc_long_rd
+    mov rdi, rcx
+    call export_append_bytes
+    cmp rax, -1
+    je .fail_free
+    jmp .fc_long_rd
+.fc_long_hit:
+    test r14d, r14d
+    jz .fc_lh_chk
+    test r9, r9
+    jz .fc_lh_emit
+    push r9
+    lea rdi, [exp_cr]
+    mov esi, 1
+    call export_append_bytes
+    pop r9
+    cmp rax, -1
+    je .fail_free
+    xor r14d, r14d
+.fc_lh_chk:
+    test r9, r9
+    jz .fc_lh_emit
+    mov rcx, [r15 + ctx.ui_read_buf]
+    cmp byte [rcx + r9 - 1], 13
+    jne .fc_lh_put
+    dec r9
+.fc_lh_put:
+    test r9, r9
+    jz .fc_lh_emit
+    mov rdi, rcx
+    mov rsi, r9
+    call export_append_bytes
+    cmp rax, -1
+    je .fail_free
+.fc_lh_emit:
+    lea rdi, [exp_nl]
+    mov esi, 1
+    call export_append_bytes
+    cmp rax, -1
+    je .fail_free
+    jmp .fc_next
+.fc_long_eof:
+    test r14d, r14d
+    jz .fc_lh_emit
+    lea rdi, [exp_cr]
+    mov esi, 1
+    call export_append_bytes
+    cmp rax, -1
+    je .fail_free
+    jmp .fc_lh_emit
+.fc_short:
     mov rsi, r9
     sub rsi, r13
     push r9
@@ -241,3 +350,4 @@ export_slice_to_path_u8:
     ret
 
 exp_nl db 10
+exp_cr db 13

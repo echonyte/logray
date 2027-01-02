@@ -17,6 +17,9 @@ SYS_nanosleep     = 35
 SYS_getpid        = 39
 SYS_clone         = 56
 SYS_exit          = 60
+SYS_fcntl         = 72
+F_DUPFD_CLOEXEC   = 1030
+LIN_THREAD_TAG    = 0x4000000000000000
 SYS_getcwd        = 79
 SYS_rename        = 82
 SYS_fsync         = 74
@@ -288,11 +291,32 @@ sys_read_stdin:
     pop rbx
     ret
 
+lin_ensure_nonzero_fd:
+    test rax, rax
+    jnz .ok
+    push rbx
+    xor edi, edi
+    mov esi, F_DUPFD_CLOEXEC
+    mov edx, 3
+    mov eax, SYS_fcntl
+    syscall
+    mov rbx, rax
+    xor edi, edi
+    mov eax, SYS_close
+    syscall
+    mov rax, rbx
+    pop rbx
+.ok:
+    ret
+
 sys_open_ro_u8:
     mov esi, O_RDONLY
     xor edx, edx
     mov eax, SYS_open
     syscall
+    cmp rax, -4096
+    ja .fail
+    call lin_ensure_nonzero_fd
     cmp rax, -4096
     ja .fail
     push rax
@@ -419,6 +443,9 @@ sys_open_create_u8:
     add rsp, 1024
     cmp rax, -4096
     ja .fail
+    call lin_ensure_nonzero_fd
+    cmp rax, -4096
+    ja .fail
     ret
 .fail:
     mov rax, INVALID_HANDLE_VALUE
@@ -427,8 +454,8 @@ sys_open_create_u8:
 sys_close:
     cmp rdi, 0
     jle .done
-    cmp rdi, 4096
-    jae .done
+    bt rdi, 62
+    jc .done
     mov eax, SYS_close
     syscall
 .done:
@@ -484,6 +511,9 @@ sys_create_event:
     syscall
     cmp rax, -4096
     ja .fail
+    call lin_ensure_nonzero_fd
+    cmp rax, -4096
+    ja .fail
     ret
 .fail:
     xor eax, eax
@@ -492,19 +522,25 @@ sys_create_event:
 sys_set_event:
     sub rsp, 8
     mov qword [rsp], 1
+.retry:
     mov rsi, rsp
     mov edx, 8
     mov eax, SYS_write
     syscall
+    cmp rax, EINTR
+    je .retry
     add rsp, 8
     ret
 
 sys_reset_event:
     sub rsp, 8
+.retry:
     mov rsi, rsp
     mov edx, 8
     mov eax, SYS_read
     syscall
+    cmp rax, EINTR
+    je .retry
     add rsp, 8
     ret
 
@@ -517,10 +553,13 @@ sys_sleep_ms:
     mov [rsp], rax
     imul rdx, rdx, 1000000
     mov [rsp + 8], rdx
+.retry:
     mov rdi, rsp
-    xor esi, esi
+    mov rsi, rsp
     mov eax, SYS_nanosleep
     syscall
+    cmp rax, EINTR
+    je .retry
     add rsp, 16
     ret
 
@@ -575,7 +614,8 @@ sys_create_thread:
     test rax, rax
     js .fail_unmap
     jz .child
-    mov rax, rbx
+    mov rax, LIN_THREAD_TAG
+    or rax, rbx
     pop r13
     pop r12
     pop rbx
@@ -602,8 +642,8 @@ sys_create_thread:
     ret
 
 sys_wait_handle:
-    cmp rdi, 4096
-    jae .join_thread
+    bt rdi, 62
+    jc .join_thread
     push rbx
     push r12
     mov rbx, rdi
@@ -639,6 +679,7 @@ sys_wait_handle:
     push r12
     push r13
     mov rbx, rdi
+    btr rbx, 62
     mov r13d, esi
     lea r12, [rbx + THREAD_MAP_SZ - 32]
     cmp r13d, -1
@@ -879,6 +920,9 @@ sys_config_open_create:
     add rsp, 1024
     cmp rax, -4096
     ja .fail2
+    call lin_ensure_nonzero_fd
+    cmp rax, -4096
+    ja .fail2
     ret
 .fail:
     add rsp, 1024
@@ -952,6 +996,9 @@ sys_open_spool_file:
     jnz .sp_retry
     jmp .fail
 .sp_opened:
+    cmp rax, -4096
+    ja .fail
+    call lin_ensure_nonzero_fd
     cmp rax, -4096
     ja .fail
     push rax
@@ -1202,6 +1249,9 @@ sys_open_save_tmp_u8:
     jnz .retry
     jmp .fail
 .opened:
+    cmp rax, -4096
+    ja .fail
+    call lin_ensure_nonzero_fd
     cmp rax, -4096
     ja .fail
     mov rbp, rax

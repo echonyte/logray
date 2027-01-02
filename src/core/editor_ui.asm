@@ -60,7 +60,9 @@ editor_ui_sync_want_col:
     xor r8, r8
     cmp rcx, rdx
     jbe .ok
-    cmp rdx, ED_LINE_CAP - 1
+    mov r9, [rbx + ed.line_cap]
+    dec r9
+    cmp rdx, r9
     jae .ok_long
     mov rcx, rdx
     mov [rbx + ed.cur_byte], rcx
@@ -136,7 +138,9 @@ editor_ui_clamp_view:
     xor r8, r8
     cmp rcx, rdx
     jbe .cb_ok
-    cmp rdx, ED_LINE_CAP - 1
+    mov r9, [rbx + ed.line_cap]
+    dec r9
+    cmp rdx, r9
     jae .cb_long
     mov rcx, rdx
     mov [rbx + ed.cur_byte], rcx
@@ -230,6 +234,7 @@ editor_ui_enter_new:
     mov dword [r15 + ctx.open_err], 0
     mov dword [r15 + ctx.file_warning], WARN_NONE
     mov dword [r15 + ctx.warn_dismissed], 0
+    mov dword [r15 + ctx.file_syntax], SYN_AUTO
     mov qword [r15 + ctx.status_msg], 0
     mov dword [r15 + ctx.status_msg_len], 0
     mov dword [r15 + ctx.full_redraw], 1
@@ -1726,7 +1731,7 @@ editor_ui_draw_viewport:
     push r12
     push r13
     push r14
-    sub rsp, 128
+    sub rsp, 128 + SYN_BUF_CAP
     mov [rsp + 0], edi
     mov [rsp + 4], esi
     mov [rsp + 8], edx
@@ -1892,8 +1897,51 @@ editor_ui_draw_viewport:
     mov dword [rsp + 48], 0
     test rsi, rsi
     jz .chk_cur
-    mov rdx, rdi
-    mov rcx, rsi
+    mov r14, rdi
+    mov rbp, rsi
+    cmp dword [r15 + ctx.syntax_off], 0
+    jne .ed_plain
+    cmp dword [r15 + ctx.ansi_mode], 0
+    jne .ed_plain
+    mov rdi, [rsp + 24]
+    mov rsi, [rsp + 32]
+    mov edx, [r15 + ctx.file_syntax]
+    lea rcx, [rsp + 128]
+    mov r8d, SYN_BUF_CAP
+    call syntax_classify_line
+    test eax, eax
+    jz .ed_plain
+    mov ecx, SYN_BUF_CAP
+    mov rax, [rsp + 32]
+    cmp rax, rcx
+    ja .ed_clen_ok
+    mov ecx, eax
+.ed_clen_ok:
+    mov r10, r14
+    sub r10, [rsp + 24]
+    sub rsp, 32
+    mov eax, [rsp + 32 + 40]
+    mov [rsp], eax
+    lea rax, [rsp + 32 + 128]
+    mov [rsp + 8], rax
+    mov [rsp + 16], ecx
+    mov [rsp + 24], r10
+    mov edi, [rsp + 32 + 0]
+    add edi, [rsp + 32 + 16]
+    mov esi, [rsp + 32 + 4]
+    add esi, r13d
+    mov rdx, r14
+    mov rcx, rbp
+    mov r8d, [rsp + 32 + 8]
+    sub r8d, [rsp + 32 + 16]
+    mov r9d, [rsp + 32 + 44]
+    call render_put_text_syntax
+    add rsp, 32
+    mov [rsp + 48], edx
+    jmp .ed_after_draw
+.ed_plain:
+    mov rdx, r14
+    mov rcx, rbp
     sub rsp, 16
     mov eax, [rsp + 16 + 40]
     mov [rsp], eax
@@ -1907,6 +1955,7 @@ editor_ui_draw_viewport:
     call render_put_text_bg
     add rsp, 16
     mov [rsp + 48], edx
+.ed_after_draw:
 
     cmp dword [rsp + 48], 0
     je .chk_cur
@@ -2053,7 +2102,7 @@ editor_ui_draw_viewport:
     mov qword [rsp + 104], 0
     jmp .row_loop
 .done:
-    add rsp, 128
+    add rsp, 128 + SYN_BUF_CAP
     pop r14
     pop r13
     pop r12

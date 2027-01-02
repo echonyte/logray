@@ -3,10 +3,11 @@ file_parse_cmdline:
     push r12
     push r13
     push r14
-    win_enter 0
+    win_enter 1600
+    call cli_parse_reset
     call [imp_GetCommandLineW]
     test rax, rax
-    jz .none
+    jz .finish
     mov rsi, rax
 
 .skip_lead:
@@ -23,17 +24,17 @@ file_parse_cmdline:
 .skip_arg0:
     movzx eax, word [rsi]
     test ax, ax
-    jz .none
+    jz .finish
     cmp ax, '"'
     je .skip_q0
 .skip_u0:
     movzx eax, word [rsi]
     test ax, ax
-    jz .none
+    jz .finish
     cmp ax, ' '
-    je .skip_ws
+    je .next_arg
     cmp ax, 9
-    je .skip_ws
+    je .next_arg
     add rsi, 2
     jmp .skip_u0
 .skip_q0:
@@ -41,105 +42,167 @@ file_parse_cmdline:
 .skip_q0_loop:
     movzx eax, word [rsi]
     test ax, ax
-    jz .none
+    jz .finish
     add rsi, 2
     cmp ax, '"'
     jne .skip_q0_loop
 
-.skip_ws:
+.next_arg:
     movzx eax, word [rsi]
     test ax, ax
-    jz .none
+    jz .finish
     cmp ax, ' '
     je .ws_inc
     cmp ax, 9
     je .ws_inc
-    jmp .copy_arg
+    jmp .tok_start
 .ws_inc:
     add rsi, 2
-    jmp .skip_ws
+    jmp .next_arg
 
-.copy_arg:
-    mov rbx, [r15 + ctx.file_path_w]
+.tok_start:
+    lea rbx, [rsp + 32]
     xor r12d, r12d
-    movzx eax, word [rsi]
-    cmp ax, '"'
-    je .copy_quoted
-    cmp ax, 39
-    je .copy_quoted
-.copy_unquoted:
-    movzx eax, word [rsi]
-    test ax, ax
-    jz .trim_tail
-    cmp r12d, 500
-    jae .trim_tail
-    mov [rbx + r12 * 2], ax
-    inc r12d
-    add rsi, 2
-    jmp .copy_unquoted
-
-.trim_tail:
-    test r12d, r12d
-    jz .none
-    movzx eax, word [rbx + r12 * 2 - 2]
-    cmp ax, ' '
-    je .tt_dec
-    cmp ax, 9
-    je .tt_dec
-    jmp .arg_done
-.tt_dec:
-    dec r12d
-    jmp .trim_tail
-
-.copy_quoted:
-    mov r14d, eax
-    add rsi, 2
-.copy_q:
-    movzx eax, word [rsi]
-    test ax, ax
-    jz .arg_done
-    cmp eax, r14d
-    je .arg_done
-    cmp r12d, 500
-    jae .arg_done
-    mov [rbx + r12 * 2], ax
-    inc r12d
-    add rsi, 2
-    jmp .copy_q
-
-.arg_done:
-    test r12d, r12d
-    jz .none
-    mov word [rbx + r12 * 2], 0
-
-    mov rdi, [r15 + ctx.file_path_u8]
     xor r13d, r13d
+
+.tok_loop:
+    movzx eax, word [rsi]
+    test ax, ax
+    jz .tok_done
+    test r13d, r13d
+    jnz .not_sep
+    cmp ax, ' '
+    je .tok_done
+    cmp ax, 9
+    je .tok_done
+.not_sep:
+    cmp ax, '\'
+    je .tok_bs
+    cmp ax, '"'
+    je .tok_qt
+    add rsi, 2
+    cmp r12d, 500
+    jae .tok_loop
+    mov [rbx + r12 * 2], ax
+    inc r12d
+    jmp .tok_loop
+
+.tok_bs:
     xor ecx, ecx
-.u8_loop:
-    cmp ecx, r12d
-    jae .u8_done
-    cmp r13d, 500
-    jae .u8_done
+.bs_cnt:
+    cmp word [rsi], '\'
+    jne .bs_after
+    add rsi, 2
+    inc ecx
+    jmp .bs_cnt
+.bs_after:
+    cmp word [rsi], '"'
+    je .bs_before_qt
+.bs_emit_all:
+    test ecx, ecx
+    jz .tok_loop
+    cmp r12d, 500
+    jae .tok_loop
+    mov word [rbx + r12 * 2], '\'
+    inc r12d
+    dec ecx
+    jmp .bs_emit_all
+.bs_before_qt:
+    mov edx, ecx
+    shr edx, 1
+.bs_emit_half:
+    test edx, edx
+    jz .bs_odd
+    cmp r12d, 500
+    jae .bs_odd
+    mov word [rbx + r12 * 2], '\'
+    inc r12d
+    dec edx
+    jmp .bs_emit_half
+.bs_odd:
+    test ecx, 1
+    jz .tok_loop
+    add rsi, 2
+    cmp r12d, 500
+    jae .tok_loop
+    mov word [rbx + r12 * 2], '"'
+    inc r12d
+    jmp .tok_loop
+
+.tok_qt:
+    add rsi, 2
+    test r13d, r13d
+    jz .qt_open
+    cmp word [rsi], '"'
+    jne .qt_close
+    add rsi, 2
+    cmp r12d, 500
+    jae .tok_loop
+    mov word [rbx + r12 * 2], '"'
+    inc r12d
+    jmp .tok_loop
+.qt_open:
+    mov r13d, 1
+    jmp .tok_loop
+.qt_close:
+    xor r13d, r13d
+    jmp .tok_loop
+
+.tok_done:
+    mov word [rbx + r12 * 2], 0
+    mov r14, rsi
+    mov rdi, rbx
+    lea rsi, [rsp + 1056]
+    mov edx, 504
+    call file_w_to_u8
+    lea rdi, [rsp + 1056]
+    mov esi, eax
+    call cli_parse_arg
+    mov rsi, r14
+    jmp .next_arg
+
+.finish:
+    xor eax, eax
+    cmp dword [r15 + ctx.file_path_u8_len], 0
+    setne al
+    win_leave
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+file_w_to_u8:
+    push rbx
+    push r12
+    push r13
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13d, edx
+    xor ecx, ecx
+    xor r8d, r8d
+.loop:
     movzx eax, word [rbx + rcx * 2]
+    test ax, ax
+    jz .done
     inc ecx
     cmp eax, 0x80
-    jb .u8_1
+    jb .one
     cmp eax, 0x800
-    jb .u8_2
+    jb .two
     cmp eax, 0xD800
-    jb .u8_3
+    jb .three
     cmp eax, 0xDC00
-    jae .u8_3
-    cmp ecx, r12d
-    jae .u8_3
+    jae .three
     movzx edx, word [rbx + rcx * 2]
     cmp edx, 0xDC00
-    jb .u8_3
+    jb .three
     cmp edx, 0xE000
-    jae .u8_3
+    jae .three
+    lea r9d, [r8 + 4]
+    cmp r9d, r13d
+    ja .done
     inc ecx
-    cmp r13d, 496
-    ja .u8_done
     sub eax, 0xD800
     shl eax, 10
     sub edx, 0xDC00
@@ -148,68 +211,62 @@ file_parse_cmdline:
     mov edx, eax
     shr edx, 18
     or edx, 0xF0
-    mov [rdi + r13], dl
+    mov [r12 + r8], dl
     mov edx, eax
     shr edx, 12
     and edx, 0x3F
     or edx, 0x80
-    mov [rdi + r13 + 1], dl
+    mov [r12 + r8 + 1], dl
     mov edx, eax
     shr edx, 6
     and edx, 0x3F
     or edx, 0x80
-    mov [rdi + r13 + 2], dl
+    mov [r12 + r8 + 2], dl
     and eax, 0x3F
     or eax, 0x80
-    mov [rdi + r13 + 3], al
-    add r13d, 4
-    jmp .u8_loop
-.u8_3:
-    cmp r13d, 498
-    jae .u8_done
+    mov [r12 + r8 + 3], al
+    add r8d, 4
+    jmp .loop
+.three:
+    lea r9d, [r8 + 3]
+    cmp r9d, r13d
+    ja .done
     mov edx, eax
     shr edx, 12
     or edx, 0xE0
-    mov [rdi + r13], dl
+    mov [r12 + r8], dl
     mov edx, eax
     shr edx, 6
     and edx, 0x3F
     or edx, 0x80
-    mov [rdi + r13 + 1], dl
+    mov [r12 + r8 + 1], dl
     and eax, 0x3F
     or eax, 0x80
-    mov [rdi + r13 + 2], al
-    add r13d, 3
-    jmp .u8_loop
-.u8_1:
-    mov [rdi + r13], al
-    inc r13d
-    jmp .u8_loop
-.u8_2:
-    cmp r13d, 499
-    jae .u8_done
+    mov [r12 + r8 + 2], al
+    add r8d, 3
+    jmp .loop
+.two:
+    lea r9d, [r8 + 2]
+    cmp r9d, r13d
+    ja .done
     mov edx, eax
     shr edx, 6
     or edx, 0xC0
-    mov [rdi + r13], dl
+    mov [r12 + r8], dl
     and eax, 0x3F
     or eax, 0x80
-    mov [rdi + r13 + 1], al
-    add r13d, 2
-    jmp .u8_loop
-.u8_done:
-    mov [r15 + ctx.file_path_u8_len], r13d
-    mov eax, 1
-    win_leave
-    pop r14
-    pop r13
-    pop r12
-    pop rbx
-    ret
-.none:
-    xor eax, eax
-    win_leave
-    pop r14
+    mov [r12 + r8 + 1], al
+    add r8d, 2
+    jmp .loop
+.one:
+    cmp r8d, r13d
+    jae .done
+    mov [r12 + r8], al
+    inc r8d
+    jmp .loop
+.done:
+    mov byte [r12 + r8], 0
+    mov eax, r8d
     pop r13
     pop r12
     pop rbx
@@ -311,6 +368,7 @@ file_set_path_from_u8:
     mov [r15 + ctx.file_path_u8_len], ecx
     mov rsi, rbx
     rep movsb
+    mov byte [rdi], 0
 
     mov rdi, rbx
     mov rsi, r12

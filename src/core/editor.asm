@@ -4,6 +4,7 @@ ED_UNDO_RES   = 4194304
 ED_UDATA_RES  = 67108864
 ED_UDATA_WARN = 50331648
 ED_LINE_CAP   = 8192
+ED_LINE_MAX   = 16777216
 ED_TMP_CAP    = 65536
 ED_CLIP_CAP   = 16777216
 ED_SAVE_BUF   = 1048576
@@ -53,6 +54,7 @@ editor_alloc_state:
     test rax, rax
     jz .fail_free
     mov [rbx + ed.line_buf], rax
+    mov qword [rbx + ed.line_cap], ED_LINE_CAP
 
     mov rdi, ED_TMP_CAP
     call sys_alloc
@@ -1243,32 +1245,64 @@ editor_read_line:
     push rbx
     push r12
     push r13
+    push r14
     mov rbx, [r15 + ctx.edit_ptr]
-    call editor_line_to_doc_off
+    call editor_line_span
     mov r12, rax
+    mov r13, rdx
+    mov rax, ED_LINE_MAX - 1
+    cmp r13, rax
+    jbe .rl_len_ok
+    mov r13, rax
+.rl_len_ok:
+    mov rax, [rbx + ed.line_cap]
+    cmp r13, rax
+    jb .rl_have_buf
+    lea r14, [r13 + 1 + 4095]
+    and r14, -4096
+    mov rcx, rax
+    shl rcx, 1
+    cmp r14, rcx
+    jae .rl_cap_grow
+    mov r14, rcx
+.rl_cap_grow:
+    cmp r14, ED_LINE_MAX
+    jbe .rl_cap_ok
+    mov r14, ED_LINE_MAX
+.rl_cap_ok:
+    mov rdi, r14
+    call sys_alloc
+    test rax, rax
+    jz .rl_oom
+    push rax
+    mov rdi, [rbx + ed.line_buf]
+    test rdi, rdi
+    jz .rl_no_old
+    call sys_free
+.rl_no_old:
+    pop rax
+    mov [rbx + ed.line_buf], rax
+    mov [rbx + ed.line_cap], r14
+    jmp .rl_have_buf
+.rl_oom:
+    mov r13, [rbx + ed.line_cap]
+    dec r13
+.rl_have_buf:
+    test r13, r13
+    jz .rl_empty
     mov rdi, r12
     mov rsi, [rbx + ed.line_buf]
-    mov rdx, ED_LINE_CAP - 1
+    mov rdx, r13
     call editor_read_range
-    mov r13, [rbx + ed.line_buf]
-    xor ecx, ecx
-.scan:
-    cmp rcx, rax
-    jae .eol
-    cmp byte [r13 + rcx], 10
-    je .eol
-    inc rcx
-    jmp .scan
-.eol:
-    mov rdx, rcx
-    test rdx, rdx
-    jz .ok
-    cmp byte [r13 + rdx - 1], 13
-    jne .ok
-    dec rdx
-.ok:
-    mov rax, r13
+    mov rdx, rax
+    jmp .rl_done
+.rl_empty:
+    xor edx, edx
+.rl_done:
+    mov rax, [rbx + ed.line_buf]
+    mov byte [rax + rdx], 0
     mov r8, r12
+    pop r14
     pop r13
     pop r12
     pop rbx
@@ -1454,6 +1488,8 @@ editor_push_undo:
     add r9, r10
     cmp dword [r9 + uo.kind], UNDO_INS
     jne .new_op
+    cmp qword [r9 + uo.buf_off], -1
+    jne .new_op
     mov r11, [r9 + uo.doc_off]
     add r11, [r9 + uo.len]
     cmp r11, r13
@@ -1505,7 +1541,7 @@ editor_insert_bytes:
     mov edi, UNDO_INS
     mov rsi, r14
     mov rdx, r13
-    xor ecx, ecx
+    mov rcx, -1
     call editor_push_undo
     mov dword [r15 + ctx.edit_dirty], 1
     lea rdi, [r14 + r13]
@@ -1777,12 +1813,15 @@ editor_undo:
     mov r9, [r8 + uo.buf_off]
     cmp r12d, UNDO_INS
     jne .undo_del_pop
+    cmp r9, -1
+    jne .undo_ins_have
     mov rdi, r13
     mov rsi, r14
     call editor_save_undo_bytes
     cmp rax, -1
     je .fail
     mov r9, rax
+.undo_ins_have:
     dec qword [rbx + ed.undo_cnt]
     mov edi, UNDO_INS
     mov rsi, r13
@@ -2167,7 +2206,7 @@ editor_dup_line:
     jnz .fail
     mov rsi, rdi
     mov edi, UNDO_INS
-    xor ecx, ecx
+    mov rcx, -1
     call editor_push_undo
     mov dword [r15 + ctx.edit_dirty], 1
     inc qword [rbx + ed.cur_line]

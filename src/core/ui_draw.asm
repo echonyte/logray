@@ -1859,6 +1859,10 @@ ui_str_ansi_strip  db 'ansi: strip'
 ui_str_ansi_strip_len = $ - ui_str_ansi_strip
 ui_str_ansi_raw    db 'ansi: raw'
 ui_str_ansi_raw_len = $ - ui_str_ansi_raw
+ui_str_syn_on      db 'syntax: on'
+ui_str_syn_on_len  = $ - ui_str_syn_on
+ui_str_syn_off     db 'syntax: off'
+ui_str_syn_off_len = $ - ui_str_syn_off
 ui_str_alert_on    db 'alert: on'
 ui_str_alert_on_len = $ - ui_str_alert_on
 ui_str_alert_off   db 'alert: off'
@@ -1905,7 +1909,7 @@ ui_str_w_u16       db 'UTF-16 file detected - press Enter to view raw'
 ui_str_w_u16_len   = $ - ui_str_w_u16
 ui_str_w_bin       db 'Binary file detected - press Enter to view raw'
 ui_str_w_bin_len   = $ - ui_str_w_bin
-ui_str_ready       db 'logray 1.0'
+ui_str_ready       db 'logray 1.1'
 ui_str_ready_len   = $ - ui_str_ready
 ui_str_usage       db 'Usage: logray <file>   OR press o and type path / drop file'
 ui_str_usage_len   = $ - ui_str_usage

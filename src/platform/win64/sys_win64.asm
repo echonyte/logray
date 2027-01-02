@@ -1050,13 +1050,21 @@ sys_clipboard_get_u8:
     test rax, rax
     jz .close
     mov rsi, rax
+    mov rcx, rbx
+    call [imp_GlobalSize]
+    and rax, -2
+    lea r8, [rsi + rax]
 .loop:
+    cmp rsi, r8
+    jae .unlock
     movzx eax, word [rsi]
     test ax, ax
     jz .unlock
     add rsi, 2
     cmp ax, 13
     jne .not_cr
+    cmp rsi, r8
+    jae .not_cr
     cmp word [rsi], 10
     je .loop
 .not_cr:
@@ -1064,6 +1072,8 @@ sys_clipboard_get_u8:
     jb .no_sur
     cmp eax, 0xDBFF
     ja .no_sur
+    cmp rsi, r8
+    jae .unlock
     movzx ecx, word [rsi]
     cmp ecx, 0xDC00
     jb .loop

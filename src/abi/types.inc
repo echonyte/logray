@@ -188,6 +188,7 @@ virtual at 0
     ed.cur_byte       dq ?
     ed.top_line       dq ?
     ed.line_buf       dq ?
+    ed.line_cap       dq ?
     ed.tmp_buf        dq ?
     ed.sel_anchor     dq ?
     ed.want_col       dd ?
@@ -209,7 +210,7 @@ virtual at 0
     ed.cache_pad      dd ?
     sizeof.EditState = $
 end virtual
-assert sizeof.EditState = 592
+assert sizeof.EditState = 600
 
 virtual at 0
     ctx.cols               dd ?
@@ -350,6 +351,14 @@ virtual at 0
     ctx.alert_mode         dd ?
     ctx.alert_pending      dd ?
     ctx.index_ms           dq ?
+    ctx.cli_action         dd ?
+    ctx.cli_tail           dd ?
+    ctx.cli_query_set      dd ?
+    ctx.cli_wait_query     dd ?
+    ctx.cli_end_opts       dd ?
+    ctx.cli_tail_pending   dd ?
+    ctx.syntax_off         dd ?
+    ctx.file_syntax        dd ?
     sizeof.AppCtx = $
 end virtual
 assert (ctx.frame_count and 7) = 0
@@ -371,4 +380,4 @@ assert (ctx.cur_byte and 7) = 0
 assert (ctx.dbl_click_ts and 7) = 0
 assert (ctx.pipe_cancel and 7) = 0
 assert (ctx.index_ms and 7) = 0
-assert sizeof.AppCtx = 1408
+assert sizeof.AppCtx = 1440

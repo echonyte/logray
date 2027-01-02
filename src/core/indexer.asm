@@ -167,6 +167,86 @@ idx_scan_flags_scalar:
     pop rbp
     ret
 
+idx_scan_seam:
+    push rbx
+    push r12
+    push r13
+    sub rsp, 16
+    test esi, esi
+    jz .zero
+    test rcx, rcx
+    jz .zero
+    mov rbx, rdi
+    mov r12d, esi
+    mov r13, rdx
+    mov r8, rcx
+    movzx eax, byte [rbx + r12 - 1]
+    call query_is_word_ch
+    test eax, eax
+    jz .zero
+    movzx eax, byte [r13]
+    call query_is_word_ch
+    test eax, eax
+    jz .zero
+    xor r10d, r10d
+.sl:
+    cmp r10d, r12d
+    jae .sl_done
+    mov eax, r12d
+    dec eax
+    sub eax, r10d
+    movzx eax, byte [rbx + rax]
+    call query_is_word_ch
+    test eax, eax
+    jz .sl_done
+    inc r10d
+    cmp r10d, 7
+    jae .zero
+    jmp .sl
+.sl_done:
+    xor r11d, r11d
+.sr:
+    cmp r11, r8
+    jae .sr_done
+    cmp r11d, 8
+    jae .sr_done
+    movzx eax, byte [r13 + r11]
+    call query_is_word_ch
+    test eax, eax
+    jz .sr_done
+    inc r11d
+    jmp .sr
+.sr_done:
+    lea eax, [r10d + r11d]
+    cmp eax, 4
+    jb .zero
+    cmp eax, 7
+    ja .zero
+    mov eax, r12d
+    sub eax, r10d
+    lea rsi, [rbx + rax]
+    mov rdi, rsp
+    mov ecx, r10d
+    rep movsb
+    mov rsi, r13
+    mov ecx, r11d
+    rep movsb
+    mov rdi, rsp
+    lea esi, [r10d + r11d]
+    call idx_scan_flags_scalar
+    add rsp, 16
+    pop r13
+    pop r12
+    pop rbx
+    ret
+.zero:
+    xor eax, eax
+    add rsp, 16
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
 indexer_run:
     push rbx
     push rbp
@@ -362,68 +442,11 @@ indexer_run:
 
     test rbp, rbp
     jz .save_tail
-    cmp dword [rsp + 128], 0
-    je .save_tail
-    test r12, r12
-    jz .save_tail
-    mov r8d, [rsp + 128]
-    movzx eax, byte [rsp + 112 + r8 - 1]
-    call query_is_word_ch
-    test eax, eax
-    jz .save_tail
-    mov r9, [rsp + 96]
-    movzx eax, byte [r9]
-    call query_is_word_ch
-    test eax, eax
-    jz .save_tail
-    xor r10d, r10d
-.sw_l:
-    mov r8d, [rsp + 128]
-    cmp r10d, r8d
-    jae .sw_l_done
-    mov eax, r8d
-    dec eax
-    sub eax, r10d
-    movzx eax, byte [rsp + 112 + rax]
-    call query_is_word_ch
-    test eax, eax
-    jz .sw_l_done
-    inc r10d
-    cmp r10d, 7
-    jae .save_tail
-    jmp .sw_l
-.sw_l_done:
-    xor r11d, r11d
-.sw_r:
-    cmp r11, r12
-    jae .sw_r_done
-    cmp r11d, 8
-    jae .sw_r_done
-    mov r9, [rsp + 96]
-    movzx eax, byte [r9 + r11]
-    call query_is_word_ch
-    test eax, eax
-    jz .sw_r_done
-    inc r11d
-    jmp .sw_r
-.sw_r_done:
-    lea eax, [r10d + r11d]
-    cmp eax, 4
-    jb .save_tail
-    cmp eax, 7
-    ja .save_tail
-    mov r8d, [rsp + 128]
-    sub r8d, r10d
-    lea rsi, [rsp + 112 + r8]
-    lea rdi, [rsp + 120]
-    mov ecx, r10d
-    rep movsb
-    mov rsi, [rsp + 96]
-    mov ecx, r11d
-    rep movsb
-    lea rdi, [rsp + 120]
-    lea esi, [r10d + r11d]
-    call idx_scan_flags_scalar
+    lea rdi, [rsp + 112]
+    mov esi, [rsp + 128]
+    mov rdx, [rsp + 96]
+    mov rcx, r12
+    call idx_scan_seam
     test al, al
     jz .save_tail
     mov rcx, qword [r15 + ctx.flag_arr + va.base]
@@ -512,6 +535,7 @@ indexer_run:
     mov [r15 + ctx.file_size], rax
 .fin_sz_ok:
     mov dword [r15 + ctx.index_done], 1
+    mfence
     cmp dword [r15 + ctx.quit], 0
     jne .wake_ui
     cmp dword [r15 + ctx.query_active], 0
@@ -557,7 +581,7 @@ indexer_poll_tail:
     push r12
     push r13
     push r14
-    sub rsp, 64
+    sub rsp, 80
     mov qword [rsp + 24], 0
     mov qword [rsp + 32], 0
     mov rax, [r15 + ctx.chunk_count]
@@ -740,8 +764,43 @@ indexer_poll_tail:
     mov rcx, qword [r15 + ctx.flag_arr + va.base]
     or byte [rcx + rbx], al
     cmp rbp, rbx
-    je .cf_cnt
+    je .cf_seam
     or byte [rcx + rbp], al
+.cf_seam:
+    mov rax, [rsp + 0]
+    sub rax, [r15 + ctx.data_start_offset]
+    jbe .cf_cnt
+    test r12, r12
+    jz .cf_cnt
+    cmp rax, 8
+    jbe .cf_take_ok
+    mov eax, 8
+.cf_take_ok:
+    mov rcx, [rsp + 0]
+    sub rcx, rax
+    mov rdx, rax
+    mov rdi, [r15 + ctx.file_handle_idx]
+    lea rsi, [rsp + 64]
+    call sys_pread
+    cmp rax, 0
+    jle .cf_cnt
+    lea rdi, [rsp + 64]
+    mov esi, eax
+    mov rdx, [r15 + ctx.idx_read_buf]
+    mov rcx, r12
+    call idx_scan_seam
+    test al, al
+    jz .cf_cnt
+    test al, 0x0F
+    jz .cf_sm_no_err
+    or qword [rsp + 32], 2
+.cf_sm_no_err:
+    mov rdx, [rsp + 0]
+    dec rdx
+    sub rdx, [r15 + ctx.data_start_offset]
+    shr rdx, 16
+    mov rcx, qword [r15 + ctx.flag_arr + va.base]
+    or byte [rcx + rdx], al
 .cf_cnt:
     lea rax, [rbp + 1]
     cmp rax, [r15 + ctx.chunk_count]
@@ -837,7 +896,7 @@ indexer_poll_tail:
     xor eax, eax
     cmp qword [rsp + 32], 0
     setne al
-    add rsp, 64
+    add rsp, 80
     pop r14
     pop r13
     pop r12

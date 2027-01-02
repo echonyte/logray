@@ -175,6 +175,11 @@ find_span_avx2:
     mov rbp, rcx
     mov [rsp + 16], r8d
 
+    test rbp, rbp
+    jz .miss
+    cmp r13, rbp
+    jb .miss
+
     mov rbx, r13
     sub rbx, rbp
     inc rbx
